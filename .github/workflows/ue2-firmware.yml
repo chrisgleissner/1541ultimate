@@ -1,0 +1,174 @@
+# Builds the C64 Ultimate (ue2) firmware from upstream master plus this branch's
+# customizations, and publishes it as a ZIP build artifact.
+#
+# GitHub cannot trigger a workflow from a push to another repository, so the
+# schedule asks upstream for its master commit and builds when no firmware for
+# that commit and this branch's commit exists. The merge happens in the job and is
+# not pushed, so the workflow needs no secret.
+#
+# GitHub runs a schedule only from the repository's default branch.
+name: UE2 firmware
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  push:
+    branches: [ue2-on-c64u]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if this commit pair already has a result
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write # list artifacts, and keep the schedule enabled
+
+concurrency:
+  group: ue2-firmware-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: https://github.com/GideonZ/1541ultimate.git
+  BUILD_IMAGE: ghcr.io/gideonz/riscv:latest
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      upstream: ${{ steps.decide.outputs.upstream }}
+      key: ${{ steps.decide.outputs.key }}
+    steps:
+      # GitHub disables the schedule of a repository without activity for 60 days.
+      - name: Keep the schedule enabled
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/ue2-firmware.yml/enable"
+
+      - name: Decide whether to build
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          upstream=$(git ls-remote "$UPSTREAM" refs/heads/master | cut -f1)
+          [ -n "$upstream" ] || { echo "::error::cannot read upstream master"; exit 1; }
+          key="up-${upstream:0:10}-fork-${GITHUB_SHA:0:10}"
+          count() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" \
+              --jq '[.artifacts[] | select(.expired | not)] | length'
+          }
+          built=$(count "ue2-firmware-$key.zip")
+          failed=$(count "ue2-failed-$key.txt")
+          build=true
+          reason="no firmware for this commit pair yet"
+          if [ "$FORCE" != "true" ] && [ "$built" -gt 0 ]; then
+            build=false
+            reason="firmware already built"
+          elif [ "$FORCE" != "true" ] && [ "$failed" -ge 3 ]; then
+            build=false
+            reason="failed $failed times; start the workflow with 'force' to retry"
+          fi
+          {
+            echo "build=$build"
+            echo "upstream=$upstream"
+            echo "key=$key"
+          } >>"$GITHUB_OUTPUT"
+          echo "$key: $reason" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      UPSTREAM_SHA: ${{ needs.check.outputs.upstream }}
+      KEY: ${{ needs.check.outputs.key }}
+    steps:
+      - name: Check out this branch
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream master
+        run: |
+          set -euo pipefail
+          git config user.name "ue2-firmware"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --tags "$UPSTREAM" "$UPSTREAM_SHA"
+          if ! git merge --no-edit "$UPSTREAM_SHA"; then
+            files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
+            echo "::error::upstream ${UPSTREAM_SHA:0:10} conflicts with this branch in: $files"
+            {
+              echo "Merge conflict. Resolve it on the branch:"
+              echo '```'
+              echo "git fetch $UPSTREAM master && git merge FETCH_HEAD"
+              echo '```'
+              echo "Conflicting files: $files"
+            } >>"$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          git submodule update --init --recursive
+
+      - name: Check the customizations
+        run: make -C software/custom/tests
+
+      - name: Pull the build image
+        run: docker pull "$BUILD_IMAGE"
+
+      # The image's own entrypoint creates a user from the owner of the checkout,
+      # which fails when that owner maps to root (rootless Docker), so the steps
+      # set up the toolchain themselves. Only the checkout is mounted, and no
+      # environment variable of the runner is passed on.
+      - name: Test the Assembly client and build the ue2 firmware
+        run: |
+          docker run --rm --entrypoint bash -e GITHUB_ACTIONS=true \
+            -v "$GITHUB_WORKSPACE:/__w" -w /__w "$BUILD_IMAGE" -c '
+              set -e
+              git config --global --add safe.directory "*"
+              . "$IDF_PATH/export.sh" >/dev/null
+              make -C target/pc/linux/test_assembly test
+              make u64ii'
+
+      - name: Package the firmware
+        run: |
+          set -euo pipefail
+          mkdir dist
+          cp update.ue2 "dist/update_$KEY.ue2"
+          {
+            echo "upstream master: $UPSTREAM_SHA"
+            echo "customizations:  $GITHUB_SHA ($GITHUB_REF_NAME)"
+            echo "build image:     $(docker image inspect --format '{{index .RepoDigests 0}}' "$BUILD_IMAGE")"
+            echo "workflow run:    $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            (cd dist && sha256sum "update_$KEY.ue2")
+          } >dist/BUILD-INFO.txt
+          (cd dist && zip -9 "../ue2-firmware-$KEY.zip" "update_$KEY.ue2" BUILD-INFO.txt)
+          cat dist/BUILD-INFO.txt >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the firmware ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          path: ue2-firmware-${{ env.KEY }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+
+      # Counted by the check job, so a commit pair that cannot build is not
+      # retried every hour.
+      - name: Record the failure
+        if: failure()
+        run: echo "$GITHUB_RUN_ID" >"ue2-failed-$KEY.txt"
+
+      - name: Upload the failure record
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          path: ue2-failed-${{ env.KEY }}.txt
+          archive: false
+          overwrite: false
+          retention-days: 30
