@@ -557,9 +557,11 @@ int TreeBrowser :: handle_key(int c)
             user_interface->cfg->effectuate();
             state->refresh = true;
             break;
+#ifndef RECOVERYAPP // custom: the recovery images do not link the online search
         case KEY_CTRL_W: // custom: toggle online search server
             custom_toggle_search_server_from_browser(user_interface, window->getScreen());
             break;
+#endif
         case KEY_RETURN: // CR = select
             reset_quick_seek();
             context(0);
