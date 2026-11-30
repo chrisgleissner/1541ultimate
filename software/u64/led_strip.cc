@@ -49,6 +49,8 @@ static void init(void *_a, void *_b)
 }
 InitFunction ledstrip_init_func("LED Strip", init, NULL, NULL, 61);
 
+#include "../custom/led_split.h"
+
 
 static const char *modes[] = {"Off", "Fixed Color", "SID Music", "Rainbow", "Programmatic" };
 static const char *patterns[] = { "SingleColor", "Left to Right", "Right to Left" };
@@ -449,6 +451,8 @@ void LedStrip :: effectuate_settings(void)
     } else {
         LEDSTRIP_MAP_ENABLE = 0x40; // WS
     }
+    custom_case_programmatic = (mode == e_led_programmatic);
+    custom_update_led_split();
 }
 
 void LedStrip :: update_menu()
@@ -530,3 +534,5 @@ void LedStrip :: ClearColors(void)
         LEDSTRIP_DATA[i] = 0;
     }
 }
+
+#include "../custom/keyboard_lights.h"

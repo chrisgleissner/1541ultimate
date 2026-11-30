@@ -14,6 +14,7 @@
 
 extern uint8_t _sidcrt_bin_start[]; // longer than 8 KB: it has a part for ROMH
 extern uint8_t _sidcrt_bin_end;
+#include "../custom/sid_session_filetype.h"
 extern uint8_t _muscrt_bin_start[8192];
 extern uint8_t _muscrt_bin_end;
 extern uint8_t _musplayer_bin_start[8192];
@@ -94,8 +95,6 @@ InitFunction sidCart_initializer("SID Cart", initSidCart, NULL, NULL);
 bool SidAutoConfig(int count, t_sid_definition *requests) __attribute__((weak));
 
 bool SidAutoConfig(int count, t_sid_definition *requests) { return true; }
-
-#include "../custom/sid_session_filetype.h"
 
 bool FileTypeSID ::ConfigSIDs(void)
 {

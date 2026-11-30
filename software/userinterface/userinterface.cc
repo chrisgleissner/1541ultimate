@@ -13,6 +13,7 @@
 #include "path.h"
 #include "keyboard_usb.h"
 #include "filemanager.h"
+#include "../custom/userif_config.h"
 #ifndef UPDATER
 #ifndef RECOVERYAPP
 #include "c1541.h"
@@ -128,7 +129,6 @@ static const char *itype[]      = { "Freeze", "Overlay on HDMI" };
 static const char *cfg_save[]   = { "No", "Ask", "Yes" };
 static const char *navstyles[] = { "Quick Search", "WASD Cursors" };
 static const char *filename_views[] = { "Stored names", "PETSCII names" };
-#include "../custom/userif_config.h"
 
 struct t_cfg_definition user_if_config[] = {
 #if U64
