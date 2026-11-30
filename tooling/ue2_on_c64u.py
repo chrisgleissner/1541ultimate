@@ -18,7 +18,7 @@ import urllib.error
 
 ROOT = Path(__file__).resolve().parents[1]
 BRANCH = "ue2-on-c64u"
-DEFAULT_HOST = "192.168.1.146"
+DEFAULT_HOST = "c64u"
 REMOTE_DIR = os.environ.get("C64U_FIRMWARE_DIR", "/USB0/firmware/ue2-on-c64u")
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "tests" / "e2e" / "lib"))
