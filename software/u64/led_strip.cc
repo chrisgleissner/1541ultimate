@@ -43,13 +43,15 @@ static const uint8_t tint_factors[] = { 0, 50, 100, 170 };
 
 // globally static
 LedStrip *ledstrip = NULL;
+#include "../custom/lights_init.h"
 static void init(void *_a, void *_b)
 {
+    if (custom_lights_init()) {
+        return;
+    }
     ledstrip = new LedStrip();
 }
 InitFunction ledstrip_init_func("LED Strip", init, NULL, NULL, 61);
-
-#include "../custom/led_split.h"
 
 
 static const char *modes[] = {"Off", "Fixed Color", "SID Music", "Rainbow", "Programmatic" };
@@ -451,8 +453,6 @@ void LedStrip :: effectuate_settings(void)
     } else {
         LEDSTRIP_MAP_ENABLE = 0x40; // WS
     }
-    custom_case_programmatic = (mode == e_led_programmatic);
-    custom_update_led_split();
 }
 
 void LedStrip :: update_menu()
@@ -535,4 +535,4 @@ void LedStrip :: ClearColors(void)
     }
 }
 
-#include "../custom/keyboard_lights.h"
+#include "../custom/lights.h"

@@ -113,7 +113,8 @@ static inline kb_position_t keyboard_led_position(int led)
 
 // Which color of the ring an LED shows. A new color enters at position 0 and
 // moves to higher positions, so the position is the distance an LED is from where
-// the pattern starts.
+// the pattern starts, spread over the ring so a color crosses the keyboard in
+// about a second.
 static inline int keyboard_ring_position(kb_pattern_t pattern, int led)
 {
     kb_position_t p = keyboard_led_position(led);
@@ -121,38 +122,27 @@ static inline int keyboard_ring_position(kb_pattern_t pattern, int led)
     // width of a key (two positions).
     int dx = 2 * p.x - (KB_WIDTH - 1);
     int dy = 2 * (2 * p.y - (KB_HEIGHT - 1));
+    int ax = dx < 0 ? -dx : dx;
+    int ay = dy < 0 ? -dy : dy;
     switch (pattern) {
     case e_kb_left_to_right:
-        return p.x;
+        return 2 * p.x;
     case e_kb_right_to_left:
-        return KB_WIDTH - 1 - p.x;
+        return 2 * (KB_WIDTH - 1 - p.x);
     case e_kb_outward:
-        return (dx < 0 ? -dx : dx) / 2;
+        return 2 * ax;
     case e_kb_circular: {
-        // Angle around the centre in 48 steps, from a "diamond angle" that needs
-        // no trigonometry: 12 steps per quadrant.
-        int ax = dx < 0 ? -dx : dx;
-        int ay = dy < 0 ? -dy : dy;
-        int step = (ax + ay) ? (12 * ay) / (ax + ay) : 0;
+        // Angle around the centre in 80 steps, from a "diamond angle" that needs
+        // no trigonometry: 20 steps per quadrant.
+        int step = (ax + ay) ? (20 * ay) / (ax + ay) : 0;
         if (dx >= 0) {
-            return dy >= 0 ? step : (48 - step) % 48;
+            return dy >= 0 ? step : (80 - step) % 80;
         }
-        return dy >= 0 ? 24 - step : 24 + step;
+        return dy >= 0 ? 40 - step : 40 + step;
     }
     default:
         return 0;
     }
-}
-
-// The controller reads, for each byte it sends, the ring address held at the same
-// offset of its map. The keyboard LEDs take green, red, blue; the ring holds red,
-// green, blue.
-static inline void keyboard_map_bytes(kb_pattern_t pattern, int led, uint8_t bytes[3])
-{
-    int base = 3 * keyboard_ring_position(pattern, led);
-    bytes[0] = base + 1;
-    bytes[1] = base + 0;
-    bytes[2] = base + 2;
 }
 
 #endif /* CUSTOM_KEYBOARD_LAYOUT_H_ */

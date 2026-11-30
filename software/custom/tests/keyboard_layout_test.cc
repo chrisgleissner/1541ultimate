@@ -9,16 +9,12 @@ int main()
         kb_position_t p = keyboard_led_position(led);
         assert(p.x < KB_WIDTH && p.y < KB_HEIGHT);
         for (int pattern = e_kb_single; pattern <= e_kb_circular; pattern++) {
-            uint8_t bytes[3];
-            keyboard_map_bytes((kb_pattern_t)pattern, led, bytes);
             int position = keyboard_ring_position((kb_pattern_t)pattern, led);
             assert(position >= 0 && position < KB_RING);
-            // green, red, blue of one ring color, inside the 252 color bytes
-            assert(bytes[1] == 3 * position && bytes[0] == bytes[1] + 1 && bytes[2] == bytes[1] + 2);
         }
         assert(keyboard_ring_position(e_kb_single, led) == 0);
         assert(keyboard_ring_position(e_kb_left_to_right, led) +
-               keyboard_ring_position(e_kb_right_to_left, led) == KB_WIDTH - 1);
+               keyboard_ring_position(e_kb_right_to_left, led) == 2 * (KB_WIDTH - 1));
     }
     // The measured wiring: the space bar runs right to left, then the rows of
     // keys run alternately left to right and right to left, bottom to top.
