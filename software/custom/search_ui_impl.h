@@ -2,10 +2,33 @@
 #include "assembly_server.h"
 
 // Set when the server changes under an open search window, whose root must stay
-// alive until the window is gone.
+// alive until the last window is gone. Several user interfaces share that root.
 static bool search_root_stale = false;
+static int search_windows = 0;
 
-static void apply_search_server(UserInterface *ui, bool search_open)
+CustomAssemblySearch :: CustomAssemblySearch(UserInterface *ui, Browsable *root) : AssemblySearch(ui, root)
+{
+    search_windows++;
+}
+
+CustomAssemblySearch :: ~CustomAssemblySearch()
+{
+    search_windows--;
+}
+
+static void renew_search_root(void)
+{
+    if (search_windows > 0) {
+        search_root_stale = true;
+        assembly.clear_presets();
+    } else {
+        assembly_gui.resetRoot();
+        assembly.clear_presets();
+        search_root_stale = false;
+    }
+}
+
+static void apply_search_server(UserInterface *ui)
 {
     int server = ui->cfg->get_value(CFG_USERIF_SEARCH_SERVER);
     const char *host = server == 1 ? "commoserve.files.commodore.net" :
@@ -15,30 +38,23 @@ static void apply_search_server(UserInterface *ui, bool search_open)
 #else
     const char *client = server == 1 ? "Commodore" : "Ultimate";
 #endif
-    if (custom_search_server_is(host, client)) {
-        return;
-    }
-    custom_set_search_server(host, client);
-    if (search_open) {
-        search_root_stale = true;
-    } else {
-        assembly_gui.resetRoot();
-        assembly.clear_presets();
-        search_root_stale = false;
+    if (!custom_search_server_is(host, client)) {
+        custom_set_search_server(host, client);
+        renew_search_root();
     }
 }
 
 void custom_prepare_search(UserInterface *ui)
 {
-    if (search_root_stale) {
-        assembly_gui.resetRoot();
-        assembly.clear_presets();
-        search_root_stale = false;
+    if (search_root_stale && search_windows == 0) {
+        renew_search_root();
     }
-    apply_search_server(ui, false);
+    if (ui) {
+        apply_search_server(ui);
+    }
 }
 
-void custom_toggle_search_server(UserInterface *ui, bool search_open)
+void custom_toggle_search_server(UserInterface *ui)
 {
     int server = ui->cfg->get_value(CFG_USERIF_SEARCH_SERVER);
     if (server == 0) {
@@ -51,12 +67,12 @@ void custom_toggle_search_server(UserInterface *ui, bool search_open)
     }
     ui->cfg->set_value(CFG_USERIF_SEARCH_SERVER, server);
     ui->cfg->write();
-    apply_search_server(ui, search_open);
+    apply_search_server(ui);
 }
 
 void custom_toggle_search_server_from_browser(UserInterface *ui, Screen *screen)
 {
-    custom_toggle_search_server(ui, false);
+    custom_toggle_search_server(ui);
     int server = ui->cfg->get_value(CFG_USERIF_SEARCH_SERVER);
     const char *message = server == 1 ? "Server: CommoServe" :
                           server == 2 ? "Server: Custom" : "Server: Assembly64";
@@ -82,7 +98,7 @@ void CustomAssemblySearch :: init(Screen *screen, Keyboard *k)
 int CustomAssemblySearch :: handle_key(int c)
 {
     if (c == KEY_CTRL_W) {
-        custom_toggle_search_server(user_interface, true);
+        custom_toggle_search_server(user_interface);
         while (state->level > 0) {
             state->level_up();
         }

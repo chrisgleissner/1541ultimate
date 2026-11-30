@@ -14,3 +14,11 @@ static void custom_load_sid_cart(uint8_t *rom, const uint8_t *player, int size, 
         memcpy(rom + 0x2C00, player + 0x2C00, size - 0x2C00);
     }
 }
+
+// Video standard bits of the SID header. Version 1 has no flags word: the bytes
+// there belong to the tune.
+static int custom_sid_clock_flags(const uint8_t *header, bool mus, int flags)
+{
+    bool has_flags = !mus && *(const uint16_t *)&header[4] >= 2; // converted to host order
+    return has_flags ? flags : 0;
+}

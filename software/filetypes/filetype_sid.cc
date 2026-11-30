@@ -714,7 +714,7 @@ SubsysResultCode_e FileTypeSID ::prepare(bool use_default)
     c64_command->execute();
 
     // while the C64 is stopped, so the reset below boots on the new video standard
-    SidPlayerSessionBegin(mus_file ? 0 : flags);
+    SidPlayerSessionBegin(custom_sid_clock_flags(sid_header, mus_file, flags));
 
     memset((void *)C64_MEMORY_BASE, 0, 1024);
     // make memory testing obsolete

@@ -19,6 +19,8 @@ static void custom_on_c64_command(SubsysCommand *cmd)
         case C64_DMA_LOAD_MNT:
         case C64_DMA_LOAD_RAW:
         case C64_DRIVE_LOAD:
+        case C64_DMA_BUFFER:
+        case MENU_C64_POWERCYCLE:
             break;
         case C64_START_CART:
             if (cmd->mode && (((cart_def *)cmd->mode)->require & CART_UCI_DFFC)) {

@@ -8,9 +8,8 @@
 // Applies the configured server before a search window opens.
 void custom_prepare_search(UserInterface *ui);
 
-// Selects the next server. With search_open, the open window keeps its root until
-// the next search.
-void custom_toggle_search_server(UserInterface *ui, bool search_open);
+// Selects the next server. An open search window keeps its root until it is gone.
+void custom_toggle_search_server(UserInterface *ui);
 
 // The C=+W action of the file browser.
 void custom_toggle_search_server_from_browser(UserInterface *ui, Screen *screen);
@@ -20,7 +19,8 @@ class CustomAssemblySearch: public AssemblySearch
 {
     void set_server_footer(void);
 public:
-    CustomAssemblySearch(UserInterface *ui, Browsable *root) : AssemblySearch(ui, root) { }
+    CustomAssemblySearch(UserInterface *ui, Browsable *root);
+    virtual ~CustomAssemblySearch();
     void init(Screen *screen, Keyboard *k);
     int handle_key(int c);
 };
