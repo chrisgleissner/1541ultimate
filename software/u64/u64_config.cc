@@ -1427,9 +1427,9 @@ int U64Config :: setLedSelector(ConfigItem *it)
 }
 
 #if U64 == 2
-// A starved TX buffer makes BUFARGS answer 0, which is also what success
-// returns, so what the module holds is the only evidence a call arrived. A
-// second attempt separates a busy buffer from a module without the command.
+// A call without a TX buffer, without a reply slot or without a reply in time
+// answers -1. A second attempt separates a busy buffer from a module without
+// the command.
 #define MODULE_ATTEMPTS 2
 
 // False when no answer carrying a known mode arrived, whatever the reason.
@@ -1445,14 +1445,15 @@ static bool readPowerOnMode(uint8_t &mode, uint8_t &last_state)
     return false;
 }
 
-// Reads back, because the write cannot report a starved buffer either.
+// Reads back, so that what the module holds is the evidence the write arrived.
 static bool writePowerOnMode(uint8_t mode)
 {
     for (int attempt = 0; attempt < MODULE_ATTEMPTS; attempt++) {
         int retval = wifi_set_power_mode(mode);
         if (retval) {
             printf("Setting the power on behavior failed with error %d.\n", retval);
-            // An error is the module's own answer, not a call that went missing.
+            // An error is the module's own answer, or a call that got no TX buffer,
+            // no reply slot or no reply in time; sending it again does not help.
             return false;
         }
         uint8_t stored = 0xFF;
@@ -1542,7 +1543,8 @@ static bool writeWakeOnWifi(uint8_t enabled)
         int retval = wifi_set_wake_on_wifi(enabled);
         if (retval) {
             printf("Setting wake on Wi-Fi failed with error %d.\n", retval);
-            // An error is the module's own answer, not a call that went missing.
+            // An error is the module's own answer, or a call that got no TX buffer,
+            // no reply slot or no reply in time; sending it again does not help.
             return false;
         }
         uint8_t stored = 0xFF;
@@ -2360,12 +2362,17 @@ void U64Config :: SetResampleFilter(t_video_mode m)
 #pragma GCC push_options
 #pragma GCC optimize ("O1")
 
-void U64Config :: DetectSidImpl(uint8_t *buffer)
+bool U64Config :: DetectSidImpl(uint8_t *buffer)
 {
     uint8_t result1, result2, result3, result4;
 
-    while (C64_PEEK(0xD012) != 0xFF)
-        ;
+    uint32_t timeout = 1000000;
+    while (C64_PEEK(0xD012) != 0xFF) {
+        if (!timeout--) {
+            memset(buffer, 0, 64);
+            return false;
+        }
+    }
 
     for(int x = 0; x < 16; x++) {
 
@@ -2424,6 +2431,7 @@ void U64Config :: DetectSidImpl(uint8_t *buffer)
 */
 
 
+    return true;
 }
 
 #pragma GCC pop_options
@@ -2475,8 +2483,13 @@ int U64Config :: S_SidDetector(int &sid1, int &sid2)
         // Prepare the machine to execute the detection code
 
     	portENTER_CRITICAL();
-        DetectSidImpl(buffer);
+        bool detected = DetectSidImpl(buffer);
         portEXIT_CRITICAL();
+
+        if (!detected) {
+            printf("SID detector timeout waiting for VIC raster\n");
+            break;
+        }
 
         // Now analyze the data
         if ((buffer[17] == 2) && (buffer[1] == 0))  {
@@ -2665,6 +2678,9 @@ volatile uint8_t *U64Config :: access_socket_pre(int socket)
 {
     C64 *machine = C64 :: getMachine();
 
+    // Taken before the critical section, which cannot block. It stays held until access_socket_post
+    // so that the stop and the resume below are never inside a freeze or an unfreeze.
+    machine->lock_ownership();
     portENTER_CRITICAL();
     S_SetupDetectionAddresses();
 
@@ -2694,6 +2710,7 @@ void U64Config :: access_socket_post(int socket)
     }
 
     portEXIT_CRITICAL();
+    machine->unlock_ownership();
 }
 
 void U64Config :: clear_ram()

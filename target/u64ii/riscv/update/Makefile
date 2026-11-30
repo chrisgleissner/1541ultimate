@@ -143,6 +143,7 @@ SRCS_6502 =
 SRCS_BIN =  chars.bin 1541.bin 1571.bin 1581.bin snds1541.bin snds1571.bin snds1581.bin bootloader.bin partition-table.bin u64ctrl.bin
 
 SRCS_HTML = index.html api.html
+SRCS_JS = special.js cbm_prg_studio.js
 SRCS_YAML = rest_api_openapi_u64.yaml
 
 SRCS_IEC = 
@@ -187,7 +188,7 @@ ultimate.chk: ../ultimate/result/ultimate.app
 update_binaries_u64ii.o: $(FPGA_IMAGES:%=%.swp) ../ultimate/result/ultimate.app
 
 ../ultimate/result/ultimate.app::
-	make -C ../ultimate
+	+$(MAKE) -C ../ultimate
 
 update_u64ii.o: update_u64ii.cc $(INCLUDES) $(CHK_BIN) ultimate.chk $(FPGA_IMAGES:%=%.chk)
 	@echo "Compiling $(notdir $<)"
