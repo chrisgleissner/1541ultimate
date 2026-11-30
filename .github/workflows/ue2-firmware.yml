@@ -23,7 +23,6 @@ on:
 
 permissions:
   contents: read
-  actions: write # list artifacts, and keep the schedule enabled
 
 concurrency:
   group: ue2-firmware-${{ github.ref }}
@@ -36,6 +35,9 @@ env:
 jobs:
   check:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write # list artifacts, and keep the schedule enabled
     outputs:
       build: ${{ steps.decide.outputs.build }}
       upstream: ${{ steps.decide.outputs.upstream }}
@@ -94,6 +96,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Merge upstream master
         run: |
@@ -161,11 +164,11 @@ jobs:
       # Counted by the check job, so a commit pair that cannot build is not
       # retried every hour.
       - name: Record the failure
-        if: failure()
+        if: failure() || cancelled()
         run: echo "$GITHUB_RUN_ID" >"ue2-failed-$KEY.txt"
 
       - name: Upload the failure record
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
           path: ue2-failed-${{ env.KEY }}.txt
