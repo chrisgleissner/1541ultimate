@@ -46,7 +46,6 @@ public:
 #define KEY_CTRL_O 0x0F
 #define KEY_CTRL_P 0x10
 #define KEY_CTRL_V 0x16
-#define KEY_CTRL_W 0x17
 
 // Synthetic codes above the ASCII range: C= plus a digit has no ASCII control
 // code, and C=+R's would be 0x12 (KEY_DOWN), which would alias the cursor key.

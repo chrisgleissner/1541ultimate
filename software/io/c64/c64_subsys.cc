@@ -33,31 +33,7 @@
 extern uint8_t _bootcrt_65_start;
 extern uint8_t _bootcrt_65_end;
 
-// Overridden on U64, which restores the settings the SID player session changed.
-void SidPlayerSessionEnd(void) __attribute__((weak));
-
-void SidPlayerSessionEnd(void) { }
-
-// Commands that take the C64 away from whatever it runs, the SID player included.
-// The SID and MUS carts are the only carts that require the UCI at $DFFC.
-static bool leaves_running_program(SubsysCommand *cmd)
-{
-    switch (cmd->functionID) {
-        case MENU_C64_RESET:
-        case MENU_C64_REBOOT:
-        case MENU_C64_CLEARMEM:
-        case MENU_C64_HARD_BOOT:
-        case C64_DMA_LOAD:
-        case C64_DMA_LOAD_MNT:
-        case C64_DMA_LOAD_RAW:
-        case C64_DRIVE_LOAD:
-            return true;
-        case C64_START_CART:
-            return !cmd->mode || !(((cart_def *)cmd->mode)->require & CART_UCI_DFFC);
-        default:
-            return false;
-    }
-}
+#include "../../custom/sid_session_c64.h"
 
 static bool contains_path_separator(const char *name)
 {
@@ -243,6 +219,8 @@ bool C64_Subsys :: release_client(C64 *c64)
 
 SubsysResultCode_e C64_Subsys::executeCommand(SubsysCommand *cmd)
 {
+    custom_on_c64_command(cmd);
+
     File *f = 0;
     FRESULT res;
     CachedTreeNode *po;
@@ -251,10 +229,6 @@ SubsysResultCode_e C64_Subsys::executeCommand(SubsysCommand *cmd)
     char buffer[64] = "memory";
     uint8_t *pb;
     SubsysResultCode_e result = SSRET_OK;
-
-    if (leaves_running_program(cmd)) {
-        SidPlayerSessionEnd();
-    }
 
     // Everything below that stops, resumes, resets or restarts the machine, or copies to or from
     // its memory by what freeze() recorded, runs with the ownership lock held from before it looks

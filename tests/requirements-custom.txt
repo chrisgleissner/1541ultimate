@@ -1,0 +1,3 @@
+# Packages the tests of this fork need on top of requirements.txt.
+-r requirements.txt
+numpy                    # e2e/io/c64/sid_seek_test.py, spectra of the audio stream

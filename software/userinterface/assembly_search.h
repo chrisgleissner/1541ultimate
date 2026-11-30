@@ -12,8 +12,6 @@
 #include "network_interface.h"
 
 class BrowsableQueryResults;
-void configure_assembly_search_server(UserInterface *ui);
-void toggle_assembly_search_server(UserInterface *ui, bool search_open);
 
 class AssemblySearchForm: public TreeBrowserState
 {
@@ -50,7 +48,6 @@ public:
 
 class AssemblySearch: public TreeBrowser
 {
-    void set_server_footer(void);
 public:
     AssemblySearch(UserInterface *ui, Browsable *);
     virtual ~AssemblySearch();
@@ -241,6 +238,8 @@ public:
 
 };
 
+#include "../custom/search_ui.h"
+
 class AssemblyInGui;
 extern AssemblyInGui assembly_gui;
 
@@ -248,7 +247,6 @@ class AssemblyInGui : public ObjectWithMenu
 {
     TaskCategory *taskItemCategory;
     BrowsableAssemblyRoot * root;
-    bool root_stale;
 
     static SubsysResultCode_e S_OpenSearch(SubsysCommand *cmd) {
         UserInterface *cmd_ui = cmd->user_interface;
@@ -259,7 +257,6 @@ class AssemblyInGui : public ObjectWithMenu
 public:
     AssemblyInGui() {
         root = NULL;
-        root_stale = false;
         taskItemCategory = TasksCollection :: getCategory("Assembly 64", SORT_ORDER_ASSEMBLY);
     }
 
@@ -267,29 +264,11 @@ public:
         // unregister taskItemCategory
     }
 
-    void resetRoot(void)
-    {
-        delete root;
-        root = NULL;
-        root_stale = false;
-    }
-
-    void markRootStale(void)
-    {
-        root_stale = true;
-    }
-
-    bool isRootStale(void) const
-    {
-        return root_stale;
-    }
-    void prepareRoot(void);
+#include "../custom/assembly_gui_members.h"
 
     static void S_OpenSearch(UserInterface *cmd_ui) {
 
-        assembly_gui.prepareRoot();
-
-        configure_assembly_search_server(cmd_ui);
+        custom_prepare_search(cmd_ui);
 
         if (!NetworkInterface :: DoWeHaveLink()) {
             if (cmd_ui)
@@ -306,7 +285,7 @@ public:
             return;
         }
 
-        AssemblySearch *search_window = new AssemblySearch(cmd_ui, assembly_gui.getRoot());
+        AssemblySearch *search_window = new CustomAssemblySearch(cmd_ui, assembly_gui.getRoot());
         search_window->init(cmd_ui->screen, cmd_ui->keyboard);
         search_window->setCleanup();
         cmd_ui->activate_uiobject(search_window); // now we have focus

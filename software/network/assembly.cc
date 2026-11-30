@@ -2,7 +2,9 @@
 #include <sys/socket.h>
 #include "netdb.h"
 #include "pattern.h"
+#include "u64.h"
 
+#define HOSTNAME      "hackerswithstyle.se"
 #define HOSTPORT      80
 #define URL_SEARCH    "/leet/search/aql?query="
 #define URL_PATTERNS  "/leet/search/aql/presets"
@@ -11,19 +13,7 @@
 
 Assembly assembly;
 
-void Assembly :: set_server(const char *host, const char *client, bool clear_presets)
-{
-    if (same_server(host, client)) {
-        return;
-    }
-    strncpy(hostname, host, sizeof(hostname) - 1);
-    hostname[sizeof(hostname) - 1] = 0;
-    strncpy(client_id, client, sizeof(client_id) - 1);
-    client_id[sizeof(client_id) - 1] = 0;
-    if (clear_presets) {
-        this->clear_presets();
-    }
-}
+#include "../custom/assembly_server_impl.h"
 
 #include "attachment_writer.h"
 void write_to_temp_a64(HTTPReqMessage *req, HTTPRespMessage *resp)
@@ -44,14 +34,20 @@ int Assembly :: connect_to_server(void)
     InitReqMessage(&this->response);
     this->response.usedAsResponseFromServer = 1;
 
+#if 0 // custom: the archive servers do not depend on the blackboard
+    if (!(U64II_BLACKBOARD & 1)) {
+        return -1;
+    }
+#endif
+
     // setup the connection
-    int result = gethostbyname_r(hostname, &my_host, buffer, 1024, &ret_host, &error);
+    int result = gethostbyname_r(custom_search_host(), &my_host, buffer, 1024, &ret_host, &error);
     if (result) {
         printf("Result Get HostName: %d\n", result);
     }
 
     if (!ret_host) {
-        printf("Could not resolve host '%s'.\n", hostname);
+        printf("Could not resolve host '%s'.\n", custom_search_host());
         return -1;
     }
 
@@ -86,17 +82,20 @@ void Assembly :: close_connection(void)
 
 JSON *Assembly :: get_presets(void)
 {
-    mstring request("GET " URL_PATTERNS " HTTP/1.1\r\nAccept-encoding: identity\r\nHost: ");
-    request += hostname;
-    request += "\r\nUser-Agent: Assembly Query\r\nClient-Id: ";
-    request += client_id;
-    request += "\r\nConnection: close\r\n\r\n";
+    static const char request[] = 
+        "GET " URL_PATTERNS " HTTP/1.1\r\n"
+        "Accept-encoding: identity\r\n"
+        "Host: " HOSTNAME "\r\n"
+        "User-Agent: Assembly Query\r\n"
+        "Client-Id: Ultimate\r\n"
+        "Connection: close\r\n"
+        "\r\n";
 
     if (presets) {
         return presets;
     }
     if (connect_to_server() >= 0) {
-        send(this->socket_fd, request.c_str(), request.length(), MSG_DONTWAIT);
+        custom_search_send(this->socket_fd, request, strlen(request), MSG_DONTWAIT);
         presets = receive_json();
         return presets;
     }
@@ -127,14 +126,16 @@ JSON *Assembly :: send_query(const char *query)
 
     mstring request("GET " URL_SEARCH);
     request += encoded.c_str();
-    request += " HTTP/1.1\r\nAccept-encoding: identity\r\nHost: ";
-    request += hostname;
-    request += "\r\nUser-Agent: Assembly Query\r\nClient-Id: ";
-    request += client_id;
-    request += "\r\nConnection: close\r\n\r\n";
+    request += " HTTP/1.1\r\n"
+        "Accept-encoding: identity\r\n"
+        "Host: " HOSTNAME "\r\n"
+        "User-Agent: Assembly Query\r\n"
+        "Client-Id: Ultimate\r\n"
+        "Connection: close\r\n"
+        "\r\n";
 
     if (connect_to_server() >= 0) {
-        send(this->socket_fd, request.c_str(), request.length(), MSG_DONTWAIT);
+        custom_search_send(this->socket_fd, request.c_str(), request.length(), MSG_DONTWAIT);
         return receive_json();
     }
     return NULL;
@@ -172,14 +173,16 @@ JSON *Assembly :: request_entries(const char *id, int cat)
     char buffer[64];
     sprintf(buffer, "GET " URL_ENTRIES "/%s/%d", enc_id.c_str(), cat);
     mstring request(buffer);
-    request += " HTTP/1.1\r\nAccept-encoding: identity\r\nHost: ";
-    request += hostname;
-    request += "\r\nUser-Agent: Assembly Query\r\nClient-Id: ";
-    request += client_id;
-    request += "\r\nConnection: close\r\n\r\n";
+    request += " HTTP/1.1\r\n"
+        "Accept-encoding: identity\r\n"
+        "Host: " HOSTNAME "\r\n"
+        "User-Agent: Assembly Query\r\n"
+        "Client-Id: Ultimate\r\n"
+        "Connection: close\r\n"
+        "\r\n";
 
     if (connect_to_server() >= 0) {
-        send(this->socket_fd, request.c_str(), request.length(), MSG_DONTWAIT);
+        custom_search_send(this->socket_fd, request.c_str(), request.length(), MSG_DONTWAIT);
         return receive_json();
     }
     return NULL;
@@ -214,14 +217,16 @@ void Assembly :: request_binary(const char *path, const char *filename)
         request += "/";
         url_encode(filename, request);
     }
-    request += " HTTP/1.1\r\nAccept-encoding: identity\r\nHost: ";
-    request += hostname;
-    request += "\r\nUser-Agent: Assembly Query\r\nClient-Id: ";
-    request += client_id;
-    request += "\r\nConnection: close\r\n\r\n";
+    request += " HTTP/1.1\r\n"
+        "Accept-encoding: identity\r\n"
+        "Host: " HOSTNAME "\r\n"
+        "User-Agent: Assembly Query\r\n"
+        "Client-Id: Ultimate\r\n"
+        "Connection: close\r\n"
+        "\r\n";
 
     if (connect_to_server() >= 0) { // resets userContext to NULL
-        send(this->socket_fd, request.c_str(), request.length(), MSG_DONTWAIT);
+        custom_search_send(this->socket_fd, request.c_str(), request.length(), MSG_DONTWAIT);
         bool complete = get_response(this->socket_fd, write_to_temp_a64, response);
         close_connection();
         if (!complete) {
