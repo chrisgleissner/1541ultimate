@@ -1,10 +1,11 @@
-# Builds the C64 Ultimate (ue2) firmware from upstream master plus this branch's
-# customizations, and publishes it as a ZIP build artifact.
+# Merges upstream master into this branch and publishes the C64 Ultimate (ue2)
+# firmware as a ZIP build artifact.
 #
 # GitHub cannot trigger a workflow from a push to another repository, so the
-# schedule asks upstream for its master commit and builds when no firmware for
-# that commit and this branch's commit exists. The merge happens in the job and is
-# not pushed, so the workflow needs no secret.
+# schedule asks upstream for its master commit every hour. The merge is built
+# first and pushed to this branch only when the build succeeded. No secret is
+# needed: software/custom/ci/merge_upstream.sh keeps this branch's workflow files,
+# which the workflow token is allowed to push.
 #
 # GitHub runs a schedule only from the repository's default branch.
 name: UE2 firmware
@@ -17,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Build even if this commit pair already has a result
+        description: Build even if this commit already has a result
         type: boolean
         default: false
 
@@ -33,15 +34,22 @@ env:
   BUILD_IMAGE: ghcr.io/gideonz/riscv:latest
 
 jobs:
+  # Merges upstream master without pushing, and decides what is left to do.
   check:
+    # Never builds in another repository that happens to hold this file; the other
+    # jobs depend on this one.
+    if: github.repository == 'chrisgleissner/1541ultimate'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: write # list artifacts, and keep the schedule enabled
     outputs:
+      upstream: ${{ steps.merge.outputs.upstream }}
+      merged: ${{ steps.merge.outputs.merged }}
+      name: ${{ steps.decide.outputs.name }}
       build: ${{ steps.decide.outputs.build }}
-      upstream: ${{ steps.decide.outputs.upstream }}
-      key: ${{ steps.decide.outputs.key }}
+      built: ${{ steps.decide.outputs.built }}
     steps:
       # GitHub disables the schedule of a repository without activity for 60 days.
       - name: Keep the schedule enabled
@@ -51,24 +59,72 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/ue2-firmware.yml/enable"
 
-      - name: Decide whether to build
-        id: decide
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FORCE: ${{ inputs.force }}
+      - name: Check out this branch
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Merge upstream master
+        id: merge
         run: |
           set -euo pipefail
           upstream=$(git ls-remote "$UPSTREAM" refs/heads/master | cut -f1)
           [ -n "$upstream" ] || { echo "::error::cannot read upstream master"; exit 1; }
-          key="up-${upstream:0:10}-fork-${GITHUB_SHA:0:10}"
+          status=0
+          merged=$(bash software/custom/ci/merge_upstream.sh "$UPSTREAM" "$upstream" 2>merge.log) || status=$?
+          cat merge.log
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+            echo "::error::the merge of upstream ${upstream:0:10} failed"
+            exit "$status"
+          fi
+          {
+            echo "upstream=$upstream"
+            echo "merged=$merged"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Decide what to do
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+          UPSTREAM_SHA: ${{ steps.merge.outputs.upstream }}
+          MERGED: ${{ steps.merge.outputs.merged }}
+        run: |
+          set -euo pipefail
           count() {
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" \
               --jq '[.artifacts[] | select(.expired | not)] | length'
           }
-          built=$(count "ue2-firmware-$key.zip")
-          failed=$(count "ue2-failed-$key.txt")
+          # A conflict has no merged commit. It fails one run, not every hour.
+          if [ -z "$MERGED" ]; then
+            marker="ue2-conflict-${UPSTREAM_SHA:0:10}-${GITHUB_SHA:0:10}.txt"
+            {
+              echo "Upstream master ${UPSTREAM_SHA:0:10} conflicts with this branch. Resolve it with:"
+              echo '```'
+              echo "git fetch $UPSTREAM master && git merge FETCH_HEAD"
+              echo '```'
+              echo "Conflicting files:"
+              { grep -v -e '^Auto-merging' -e '^CONFLICT' -e '^Automatic merge' merge.log || true; } | sed 's/^/- /'
+            } >>"$GITHUB_STEP_SUMMARY"
+            {
+              echo "build=false"
+              echo "built=false"
+              echo "name=$marker"
+            } >>"$GITHUB_OUTPUT"
+            if [ "$(count "$marker")" -eq 0 ]; then
+              echo "$GITHUB_RUN_ID" >"$marker"
+              echo "conflict=$marker" >>"$GITHUB_OUTPUT"
+            else
+              echo "::warning::upstream still conflicts with this branch"
+            fi
+            exit 0
+          fi
+          name="ue2-firmware-up-${UPSTREAM_SHA:0:10}-${MERGED:0:10}"
+          built=$(count "$name.zip")
+          failed=$(count "ue2-failed-${MERGED:0:10}.txt")
           build=true
-          reason="no firmware for this commit pair yet"
+          reason="no firmware for this commit yet"
           if [ "$FORCE" != "true" ] && [ "$built" -gt 0 ]; then
             build=false
             reason="firmware already built"
@@ -78,11 +134,26 @@ jobs:
           fi
           {
             echo "build=$build"
-            echo "upstream=$upstream"
-            echo "key=$key"
+            echo "built=$([ "$built" -gt 0 ] && echo true || echo false)"
+            echo "name=$name"
           } >>"$GITHUB_OUTPUT"
-          echo "$key: $reason" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$name: $reason" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Record the conflict
+        if: steps.decide.outputs.conflict != ''
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.decide.outputs.conflict }}
+          archive: false
+          retention-days: 90
+
+      - name: Report the conflict
+        if: steps.decide.outputs.conflict != ''
+        run: |
+          echo "::error::upstream master conflicts with this branch; see the run summary"
+          exit 1
+
+  # Runs upstream code, so it has no permission to write.
   build:
     needs: check
     if: needs.check.outputs.build == 'true'
@@ -90,7 +161,8 @@ jobs:
     timeout-minutes: 60
     env:
       UPSTREAM_SHA: ${{ needs.check.outputs.upstream }}
-      KEY: ${{ needs.check.outputs.key }}
+      MERGED: ${{ needs.check.outputs.merged }}
+      NAME: ${{ needs.check.outputs.name }}
     steps:
       - name: Check out this branch
         uses: actions/checkout@v7
@@ -101,21 +173,8 @@ jobs:
       - name: Merge upstream master
         run: |
           set -euo pipefail
-          git config user.name "ue2-firmware"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch --tags "$UPSTREAM" "$UPSTREAM_SHA"
-          if ! git merge --no-edit "$UPSTREAM_SHA"; then
-            files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
-            echo "::error::upstream ${UPSTREAM_SHA:0:10} conflicts with this branch in: $files"
-            {
-              echo "Merge conflict. Resolve it on the branch:"
-              echo '```'
-              echo "git fetch $UPSTREAM master && git merge FETCH_HEAD"
-              echo '```'
-              echo "Conflicting files: $files"
-            } >>"$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+          merged=$(bash software/custom/ci/merge_upstream.sh "$UPSTREAM" "$UPSTREAM_SHA")
+          [ "$merged" = "$MERGED" ] || { echo "::error::merge gave $merged, expected $MERGED"; exit 1; }
           git submodule update --init --recursive
 
       - name: Check the customizations
@@ -125,8 +184,8 @@ jobs:
         run: docker pull "$BUILD_IMAGE"
 
       # The image's own entrypoint creates a user from the owner of the checkout,
-      # which fails when that owner maps to root (rootless Docker), so the steps
-      # set up the toolchain themselves. Only the checkout is mounted, and no
+      # which fails when that owner maps to root (rootless Docker), so the step
+      # sets up the toolchain itself. Only the checkout is mounted, and no
       # environment variable of the runner is passed on.
       - name: Test the Assembly client and build the ue2 firmware
         run: |
@@ -142,36 +201,75 @@ jobs:
         run: |
           set -euo pipefail
           mkdir dist
-          cp update.ue2 "dist/update_$KEY.ue2"
+          cp update.ue2 "dist/update_${NAME#ue2-firmware-}.ue2"
           {
+            echo "built commit:    $MERGED"
             echo "upstream master: $UPSTREAM_SHA"
-            echo "customizations:  $GITHUB_SHA ($GITHUB_REF_NAME)"
+            echo "branch before:   $GITHUB_SHA ($GITHUB_REF_NAME)"
             echo "build image:     $(docker image inspect --format '{{index .RepoDigests 0}}' "$BUILD_IMAGE")"
             echo "workflow run:    $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            (cd dist && sha256sum "update_$KEY.ue2")
+            (cd dist && sha256sum ./*.ue2)
           } >dist/BUILD-INFO.txt
-          (cd dist && zip -9 "../ue2-firmware-$KEY.zip" "update_$KEY.ue2" BUILD-INFO.txt)
+          (cd dist && zip -9 "../$NAME.zip" ./*.ue2 BUILD-INFO.txt)
           cat dist/BUILD-INFO.txt >>"$GITHUB_STEP_SUMMARY"
 
       - name: Upload the firmware ZIP
         uses: actions/upload-artifact@v7
         with:
-          path: ue2-firmware-${{ env.KEY }}.zip
+          path: ${{ env.NAME }}.zip
           archive: false
           if-no-files-found: error
           retention-days: 90
 
-      # Counted by the check job, so a commit pair that cannot build is not
-      # retried every hour.
+      # Counted by the check job, so a commit that cannot build is not retried
+      # every hour.
       - name: Record the failure
         if: failure() || cancelled()
-        run: echo "$GITHUB_RUN_ID" >"ue2-failed-$KEY.txt"
+        run: echo "$GITHUB_RUN_ID" >"ue2-failed-${MERGED:0:10}.txt"
 
       - name: Upload the failure record
         if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
-          path: ue2-failed-${{ env.KEY }}.txt
+          path: ue2-failed-*.txt
           archive: false
-          overwrite: false
           retention-days: 30
+
+  # Pushes the merge once it has built, in this run or an earlier one whose push
+  # did not happen. Runs no code from upstream.
+  push:
+    needs: [check, build]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/ue2-on-c64u' &&
+      needs.check.outputs.merged != '' && needs.check.outputs.merged != github.sha &&
+      (needs.build.result == 'success' ||
+       (needs.build.result == 'skipped' && needs.check.outputs.built == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      UPSTREAM_SHA: ${{ needs.check.outputs.upstream }}
+      MERGED: ${{ needs.check.outputs.merged }}
+    steps:
+      - name: Check out this branch
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream master and push
+        run: |
+          set -euo pipefail
+          merged=$(bash software/custom/ci/merge_upstream.sh "$UPSTREAM" "$UPSTREAM_SHA")
+          [ "$merged" = "$MERGED" ] || { echo "::error::merge gave $merged, expected $MERGED"; exit 1; }
+          if git push origin "$merged:refs/heads/ue2-on-c64u"; then
+            echo "Pushed $merged to ue2-on-c64u." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # A commit pushed to the branch during the build starts its own run.
+          git fetch --quiet origin ue2-on-c64u
+          if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
+            echo "::warning::the branch moved during the build; nothing pushed"
+            exit 0
+          fi
+          exit 1
