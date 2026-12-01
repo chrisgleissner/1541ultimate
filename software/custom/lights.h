@@ -7,11 +7,10 @@
 // upstream case light controller.
 #if U64 == 2
 
+#include "ids.h"
 #include "case_layout.h"
 #include "keyboard_layout.h"
 #include "sid_activity.h"
-
-#define CFG_LIGHT_AUTO_SID 0xE0 // other items use the identifiers of led_strip.h
 
 typedef enum {
     e_light_off = 0,
@@ -26,6 +25,8 @@ typedef enum {
 
 #define LIGHT_DEFAULT_COLOR   3                          // Amber: the "Default" mode
 #define LIGHT_SID_HOLD        (4 * configTICK_RATE_HZ)   // silence before leaving Auto SID
+#define LIGHT_RING            CASE_LEDS                  // colors in a controller's ring
+static_assert(KB_RING == LIGHT_RING, "both controllers have the same ring");
 
 static const char *case_modes[] = { "Off", "Fixed Color", "SID Music", "Rainbow", "Rainbow Sparkle",
                                     "Sparkle", "Default", "Programmatic" };
@@ -111,7 +112,7 @@ class Lights : public ConfigurableObject
     void load_map(bool direct, int p)
     {
         regs[LED_MAP] = 1;
-        for (int i = 0; i < 3 * CASE_LEDS; i++) {
+        for (int i = 0; i < 3 * LIGHT_RING; i++) {
             regs[i] = (uint8_t)i;
         }
         if (!direct) {
@@ -145,7 +146,7 @@ class Lights : public ConfigurableObject
     {
         put(offset, c);
         show(offset);
-        offset = (offset <= 0) ? 3 * (CASE_LEDS - 1) : offset - 3;
+        offset = (offset <= 0) ? 3 * (LIGHT_RING - 1) : offset - 3;
     }
 
     RGB selected_color(int color, int color_tint)
@@ -210,7 +211,7 @@ class Lights : public ConfigurableObject
                 bool moving = (now == e_light_sid) || (now == e_light_rainbow);
                 load_map(direct, moving ? pattern : 0);
                 if (now != e_light_programmatic) {
-                    for (int i = 0; i < 3 * CASE_LEDS; i++) {
+                    for (int i = 0; i < 3 * LIGHT_RING; i++) {
                         regs[i] = 0;
                     }
                 }
@@ -265,7 +266,7 @@ class Lights : public ConfigurableObject
                                        "Color", "Tint" };
         ConfigGroup *grp = ConfigGroupCollection :: getGroup(GROUP_NAME_LEDS, SORT_ORDER_CFG_LEDS);
         grp->append(ConfigItem::heading(group.heading));
-        for (int i = 0; i < 7; i++) {
+        for (unsigned i = 0; i < sizeof(ids); i++) {
             grp->append(cfg->find_item(ids[i])->set_item_altname(names[i]));
         }
         grp->append(ConfigItem::separator());
@@ -276,9 +277,11 @@ class Lights : public ConfigurableObject
         int m = group.mode_ids[cfg->get_value(CFG_LED_MODE)];
         bool lit = (m != e_light_off) && (m != e_light_programmatic);
         bool patterned = lit && (m != e_light_fixed) && (m != e_light_default) && (m != e_light_sparkle);
+        // the music shows in its own mode, and in the others through Auto SID Mode
+        bool sid = (m == e_light_sid) || (lit && cfg->get_value(CFG_LIGHT_AUTO_SID));
         cfg->find_item(CFG_LIGHT_AUTO_SID)->setEnabled(lit);
-        cfg->find_item(CFG_LED_PATTERN)->setEnabled(lit); // Auto SID uses it in every mode
-        cfg->find_item(CFG_LED_SIDSELECT)->setEnabled(lit);
+        cfg->find_item(CFG_LED_PATTERN)->setEnabled(patterned || sid);
+        cfg->find_item(CFG_LED_SIDSELECT)->setEnabled(sid);
         cfg->find_item(CFG_LED_INTENSITY)->setEnabled(lit);
         cfg->find_item(CFG_LED_FIXED_COLOR)->setEnabled(m == e_light_fixed);
         cfg->find_item(CFG_LED_FIXED_TINT)->setEnabled(m == e_light_fixed || (patterned && m != e_light_sid));

@@ -16,15 +16,14 @@ CustomAssemblySearch :: ~CustomAssemblySearch()
     search_windows--;
 }
 
+// The root and the form fields point into the presets, so both go together, and
+// only when no window shows them.
 static void renew_search_root(void)
 {
-    if (search_windows > 0) {
-        search_root_stale = true;
-        assembly.clear_presets();
-    } else {
+    search_root_stale = search_windows > 0;
+    if (!search_root_stale) {
         assembly_gui.resetRoot();
         assembly.clear_presets();
-        search_root_stale = false;
     }
 }
 
@@ -46,7 +45,7 @@ static void apply_search_server(UserInterface *ui)
 
 void custom_prepare_search(UserInterface *ui)
 {
-    if (search_root_stale && search_windows == 0) {
+    if (search_root_stale) {
         renew_search_root();
     }
     if (ui) {

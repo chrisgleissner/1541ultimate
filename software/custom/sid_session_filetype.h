@@ -5,6 +5,10 @@ void SidPlayerSessionBegin(int clockFlags) __attribute__((weak));
 
 void SidPlayerSessionBegin(int clockFlags) { }
 
+// Defined by c64_subsys.cc and u64_config.cc; ends the session if the player does
+// not start.
+void SidPlayerSessionEnd(void);
+
 // ROML is the player; ROMH is BASIC with the player's code for $AC00 on top.
 static void custom_load_sid_cart(uint8_t *rom, const uint8_t *player, int size, const uint8_t *basic)
 {
@@ -13,12 +17,4 @@ static void custom_load_sid_cart(uint8_t *rom, const uint8_t *player, int size, 
     if (size > 0x2C00) {
         memcpy(rom + 0x2C00, player + 0x2C00, size - 0x2C00);
     }
-}
-
-// Video standard bits of the SID header. Version 1 has no flags word: the bytes
-// there belong to the tune.
-static int custom_sid_clock_flags(const uint8_t *header, bool mus, int flags)
-{
-    bool has_flags = !mus && *(const uint16_t *)&header[4] >= 2; // converted to host order
-    return has_flags ? flags : 0;
 }
