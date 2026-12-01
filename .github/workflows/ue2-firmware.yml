@@ -260,6 +260,12 @@ jobs:
           This is not the stock Commodore firmware. It is for the C64 Ultimate only, and it is
           built automatically: it has not been tested on a machine.
 
+          **Use at your own risk.** This is an unofficial build, not affiliated with or supported by
+          Commodore or the upstream project. It comes without any warranty, and to the extent the law
+          allows, no liability is accepted for damage or data loss
+          ([GPL v3](https://github.com/$GITHUB_REPOSITORY/blob/$MERGED/LICENSE.txt), sections 15 and 16).
+          Source: [this commit](https://github.com/$GITHUB_REPOSITORY/tree/$MERGED), cloned with its submodules.
+
           - Upstream master: GideonZ/1541ultimate@$UPSTREAM_SHA
           - Built commit: $MERGED
           - SHA-256: \`$(sha256sum "dist/$tag.ue2" | cut -d' ' -f1)\`

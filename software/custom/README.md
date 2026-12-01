@@ -13,6 +13,8 @@ the host tests; the workflow runs it on every build.
 
 ## Firmware releases
 
+Releases are unofficial builds without warranty (GPL v3); each release states this.
+
 `.github/workflows/ue2-firmware.yml` runs every day at 20:00 (Europe/London). It
 merges new upstream master commits into this branch (`ci/merge_upstream.sh`). If
 anything that goes into the firmware differs from the latest release
