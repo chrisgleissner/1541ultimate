@@ -1,6 +1,6 @@
-# Once a day: merges upstream master into this branch, and when anything that goes
-# into the C64 Ultimate (ue2) firmware changed, builds it and publishes a
-# "vanilla-<date>" release. A day without such a change gives no release.
+# Once a day: merges 1541ultimate master into the ecru branch, and when anything
+# that goes into the C64 Ultimate (ue2) firmware changed, builds it and publishes
+# an "ecru-<date>" release. A day without such a change gives no release.
 #
 # GitHub cannot trigger a workflow from a push to another repository, so the
 # schedule asks upstream for its master commit. The merge is built first and
@@ -9,7 +9,7 @@
 # the workflow token is allowed to push.
 #
 # GitHub runs a schedule only from the repository's default branch.
-name: UE2 firmware
+name: Ecru nightly
 
 on:
   schedule:
@@ -21,12 +21,16 @@ on:
         description: Build even if the firmware sources are unchanged (no release)
         type: boolean
         default: false
+      release:
+        description: Build and release even if the firmware sources are unchanged
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ue2-firmware-${{ github.ref }}
+  group: ecru-nightly-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -38,7 +42,7 @@ jobs:
   check:
     # Never builds in another repository that happens to hold this file; the other
     # jobs depend on this one.
-    if: github.repository == 'chrisgleissner/1541ultimate'
+    if: github.repository == 'chrisgleissner/ecru'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -57,7 +61,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/ue2-firmware.yml/enable"
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/enable"
 
       - name: Check out this branch
         uses: actions/checkout@v7
@@ -96,13 +100,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force }}
+          RELEASE: ${{ inputs.release }}
           MERGED: ${{ steps.merge.outputs.merged }}
         run: |
           set -euo pipefail
           fingerprint=$(bash software/custom/ci/firmware_fingerprint.sh "$MERGED")
           # A query that fails must not read as "no release yet".
           latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select((.draft | not) and (.tag_name | startswith("vanilla-"))) | [.created_at, .tag_name] | @tsv' |
+            --jq '.[] | select((.draft | not) and (.tag_name | startswith("ecru-") or startswith("vanilla-"))) | [.created_at, .tag_name] | @tsv' |
             sort | tail -1 | cut -f2)
           released=
           if [ -n "$latest" ]; then
@@ -111,6 +116,7 @@ jobs:
           fi
           changed=true
           [ "$fingerprint" != "$released" ] || changed=false
+          [ "$RELEASE" != "true" ] || changed=true
           build=$changed
           [ "$FORCE" != "true" ] || build=true
           {
@@ -143,7 +149,7 @@ jobs:
           [ "$merged" = "$MERGED" ] || { echo "::error::merge gave $merged, expected $MERGED"; exit 1; }
           git submodule update --init --recursive
           # The firmware reports the nearest tag; release tags would replace upstream's.
-          git tag -l 'vanilla-*' | xargs -r git tag -d
+          git tag -l 'ecru-*' 'vanilla-*' | xargs -r git tag -d
 
       - name: Check the customizations
         run: make -C software/custom/tests
@@ -170,19 +176,22 @@ jobs:
           set -euo pipefail
           mkdir dist
           cp update.ue2 dist/firmware.ue2
+          cp update.cfw dist/firmware.cfw
+          # For JTAG recovery: the application alone, loaded into RAM over JTAG.
+          cp target/u64ii/riscv/ultimate/result/ultimate.bin dist/ultimate.bin
           {
             echo "built commit:    $MERGED"
             echo "upstream master: $UPSTREAM_SHA"
             echo "build image:     $(docker image inspect --format '{{index .RepoDigests 0}}' "$BUILD_IMAGE")"
             echo "workflow run:    $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            (cd dist && sha256sum firmware.ue2)
+            (cd dist && sha256sum firmware.ue2 firmware.cfw ultimate.bin)
           } >dist/BUILD-INFO.txt
           cat dist/BUILD-INFO.txt >>"$GITHUB_STEP_SUMMARY"
 
       - name: Upload the firmware ZIP
         uses: actions/upload-artifact@v7
         with:
-          name: ue2-firmware
+          name: ecru-firmware
           path: dist/
           if-no-files-found: error
           retention-days: 90
@@ -192,7 +201,7 @@ jobs:
   publish:
     needs: [check, build]
     if: >-
-      !cancelled() && github.ref == 'refs/heads/vanilla' &&
+      !cancelled() && github.ref == 'refs/heads/ecru' &&
       needs.check.result == 'success' &&
       (needs.build.result == 'success' ||
        (needs.build.result == 'skipped' && needs.check.outputs.merged != github.sha))
@@ -218,14 +227,14 @@ jobs:
           merged=$(bash software/custom/ci/merge_upstream.sh "$UPSTREAM" "$UPSTREAM_SHA")
           [ "$merged" = "$MERGED" ] || { echo "::error::merge gave $merged, expected $MERGED"; exit 1; }
           if [ "$merged" != "$GITHUB_SHA" ]; then
-            if ! git push origin "$merged:refs/heads/vanilla"; then
+            if ! git push origin "$merged:refs/heads/ecru"; then
               # The next run takes up a commit pushed to the branch meanwhile.
-              git fetch --quiet origin vanilla
+              git fetch --quiet origin ecru
               [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ] || exit 1
               echo "::warning::the branch moved during the build; nothing pushed or released"
               exit 0
             fi
-            echo "Pushed $merged to vanilla." >>"$GITHUB_STEP_SUMMARY"
+            echo "Pushed $merged to ecru." >>"$GITHUB_STEP_SUMMARY"
           fi
           echo "done=true" >>"$GITHUB_OUTPUT"
 
@@ -235,7 +244,7 @@ jobs:
           needs.check.outputs.changed == 'true'
         uses: actions/download-artifact@v8
         with:
-          name: ue2-firmware
+          name: ecru-firmware
           path: dist
 
       - name: Create the release
@@ -245,33 +254,26 @@ jobs:
         run: |
           set -euo pipefail
           date=$(TZ=Europe/London date +%Y%m%d)
-          tag="vanilla-$date"
+          tag="ecru-$date"
           n=1
           while git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; do
             n=$((n + 1))
-            tag="vanilla-$date-$n"
+            tag="ecru-$date-$n"
           done
           mv dist/firmware.ue2 "dist/$tag.ue2"
-          cat >notes.md <<EOF
-          Vanilla C64 Ultimate firmware: the public upstream firmware plus the
-          [customizations of this fork](https://github.com/$GITHUB_REPOSITORY/pull/17).
-
-          **Install:** download \`$tag.ue2\`, copy it to the C64 Ultimate and select **Run Update**.
-          This is not the stock Commodore firmware. It is for the C64 Ultimate only, and it is
-          built automatically: it has not been tested on a machine.
-
-          **Use at your own risk.** This is an unofficial build, not affiliated with or supported by
-          Commodore or the upstream project. It comes without any warranty, and to the extent the law
-          allows, no liability is accepted for damage or data loss
-          ([GPL v3](https://github.com/$GITHUB_REPOSITORY/blob/$MERGED/LICENSE.txt), sections 15 and 16).
-          Source: [this commit](https://github.com/$GITHUB_REPOSITORY/tree/$MERGED), cloned with its submodules.
-
-          - Upstream master: GideonZ/1541ultimate@$UPSTREAM_SHA
-          - Built commit: $MERGED
-          - SHA-256: \`$(sha256sum "dist/$tag.ue2" | cut -d' ' -f1)\`
-
-          Firmware fingerprint: \`$FINGERPRINT\`
-          EOF
-          gh release create "$tag" "dist/$tag.ue2" --repo "$GITHUB_REPOSITORY" \
-            --target "$MERGED" --title "$tag" --notes-file notes.md --latest
+          mv dist/firmware.cfw "dist/$tag.cfw"
+          mv dist/ultimate.bin "dist/$tag-ultimate.bin"
+          rm -f dist/BUILD-INFO.txt # the notes carry its facts
+          # The previous release gives the changes to list; a failed query must fail the run.
+          latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select((.draft | not) and ((.tag_name | startswith("ecru-")) or (.tag_name | startswith("vanilla-")))) | [.created_at, .tag_name] | @tsv' |
+            sort | tail -1 | cut -f2)
+          : >previous.md
+          [ -z "$latest" ] || gh release view "$latest" --repo "$GITHUB_REPOSITORY" --json body --jq .body >previous.md
+          bash software/custom/ci/release_notes.sh "$tag" "$MERGED" "$UPSTREAM_SHA" "$FINGERPRINT" \
+            dist previous.md >notes.md
+          cat notes.md >>"$GITHUB_STEP_SUMMARY"
+          gh release create "$tag" "dist/$tag.cfw" "dist/$tag.ue2" "dist/$tag-ultimate.bin" --repo "$GITHUB_REPOSITORY" \
+            --target "$MERGED" --title "Ecru $(TZ=Europe/London date +'%-d %B %Y')${tag#ecru-$date}" \
+            --notes-file notes.md --latest
           echo "Released $tag." >>"$GITHUB_STEP_SUMMARY"

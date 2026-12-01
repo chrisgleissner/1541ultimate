@@ -21,7 +21,7 @@ if git merge-base --is-ancestor "$upstream" HEAD; then
     exit 0
 fi
 
-export GIT_AUTHOR_NAME="ue2-firmware"
+export GIT_AUTHOR_NAME="ecru-nightly"
 export GIT_AUTHOR_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
 export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"

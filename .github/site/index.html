@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ecru · Raw, nightly firmware for the C64 Ultimate</title>
+  <meta name="description" content="Ecru is the open-source 1541ultimate firmware, built for the C64 Ultimate every night, with a few small touches that make everyday use a little nicer.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#14120F">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Ecru · Raw, nightly firmware for the C64 Ultimate">
+  <meta property="og:description" content="The open-source 1541ultimate firmware, built for the C64 Ultimate every night, with a few small touches that make everyday use a little nicer.">
+  <meta property="og:url" content="https://chrisgleissner.github.io/ecru/">
+  <meta property="og:image" content="https://chrisgleissner.github.io/ecru/assets/ecru-social.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/ecru-mark.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/ebgaramond-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="hero">
+    <picture>
+      <source media="(prefers-color-scheme: light)" srcset="assets/ecru-logo-light.svg">
+      <img class="logo" src="assets/ecru-logo-dark.svg" alt="Ecru" width="380" height="140">
+    </picture>
+    <p class="tagline">Raw, nightly firmware for the C64&nbsp;Ultimate.</p>
+    <p class="lede">Welcome to Ecru. If you would like your C64 Ultimate to run the newest firmware
+      rather than wait for the next official release, you are in the right place.</p>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/chrisgleissner/ecru/releases/latest">Download the latest build</a>
+      <a class="button" href="#install">How to install</a>
+    </div>
+    <p class="fine">Free and open source · GPL v3 · <a href="#before-you-install">Please read before you install</a></p>
+  </header>
+
+  <main>
+    <section id="about">
+      <p>Ecru is the open-source <a href="https://github.com/GideonZ/1541ultimate">1541ultimate firmware</a>,
+        built for the C64 Ultimate every night, with a few small touches that make everyday use a
+        little nicer. When a fix or a feature lands in the source, it is on its way to your machine
+        that same evening.</p>
+    </section>
+
+    <section id="name" class="name">
+      <h2>Why “Ecru”?</h2>
+      <p>Ecru (say <em>AY-kroo</em>) is French for <em>raw</em>. It is the soft, natural shade of
+        unbleached linen, and very nearly the beige of the C64C, the computer where my own adventure
+        began. To me it is the colour of simple, unpretentious engineering fun, and that is what this
+        firmware sets out to be: close to its roots, lightly refined, and built fresh every night.</p>
+      <p>The moon in the logo stands for those nightly builds. The little square beside it is the
+        cursor that blinks after <code>READY.</code>, waiting for you to begin.</p>
+    </section>
+
+    <section id="features">
+      <h2>What you get</h2>
+      <div class="grid">
+        <article>
+          <h3>Always up to date</h3>
+          <p>Every evening Ecru picks up the latest 1541ultimate source. Whenever something in the
+            firmware has changed, a new build appears the same night.</p>
+        </article>
+        <article>
+          <h3>Online search, your way</h3>
+          <p>In the search window, press <kbd>C=</kbd>+<kbd>W</kbd> to switch between Assembly64,
+            CommoServe and an Assembly64-compatible server of your own.</p>
+        </article>
+        <article>
+          <h3>A SID player you can steer</h3>
+          <p>Hold <kbd>←</kbd> or <kbd>cursor right</kbd> to fast-forward, and press <kbd>,</kbd> or
+            <kbd>Shift</kbd>+<kbd>cursor left</kbd> to rewind. Each tune plays in its own video
+            standard, PAL or NTSC, and your own setting comes back when it ends.</p>
+        </article>
+        <article>
+          <h3>Case and keyboard lighting</h3>
+          <p>Choose from Off, Fixed Color, SID Music, Rainbow, Rainbow Sparkle, Sparkle, Default and
+            Programmatic. SID Music lets the three voices of your SID paint the LEDs, and Programmatic
+            hands every LED to your own C64 programs. The settings keep the names used by the stock
+            firmware, so apps that talk to the REST API carry on working.</p>
+        </article>
+        <article class="wide">
+          <h3>Everything else, just as you know it</h3>
+          <p>The menus, settings, file browser and REST API are those of the 1541ultimate firmware.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2>Installing Ecru</h2>
+      <p>It takes about five minutes.</p>
+      <ol class="steps">
+        <li>Download <code>ecru-&lt;date&gt;.cfw</code> from the
+          <a href="https://github.com/chrisgleissner/ecru/releases/latest">latest release</a>.
+          If your C64 Ultimate still runs Commodore firmware 1.0 or 1.1, take
+          <code>ecru-&lt;date&gt;.ue2</code> instead, just as Commodore's own update notes do.</li>
+        <li>Copy the file to a USB stick and plug the stick into your C64 Ultimate.</li>
+        <li>Open the Ultimate menu, find the file in the file browser and choose <strong>Run Update</strong>.</li>
+        <li>Follow the updater on the screen. If it asks whether to reformat the Flash disk, answer
+          <strong>No</strong>: <em>Yes</em> would erase the settings and files kept there.</li>
+        <li>When the updater says it is done, switch the machine off <strong>at the power supply</strong>,
+          then on again.</li>
+      </ol>
+      <p>Please keep the power on while the updater is writing to flash. Should you ever want to go
+        back, install the official C64 Ultimate update from Commodore in just the same way. If your
+        machine runs TRX64U-MultiCore, please read <a href="#other-firmware">Ecru and other firmware</a>
+        first.</p>
+    </section>
+
+    <section id="other-firmware">
+      <h2>Ecru and other firmware</h2>
+      <p>Your C64 Ultimate can run several firmwares: Commodore's official one, the 1541ultimate
+        firmware, Ecru, the Spiffy and prkl patches, and TRX64U-MultiCore, which loads other machines.
+        Each has its strengths. <strong><a href="firmware.html">Which firmware is right for you?</a></strong>
+        compares them side by side, including which of them start under TRX64U-MultiCore.</p>
+    </section>
+
+    <section id="before-you-install" class="notice">
+      <h2>Before you install</h2>
+      <p>Please take a moment to read this section. By installing Ecru, you agree to it.</p>
+      <ul>
+        <li><strong>Ecru is unofficial.</strong> It is not made, endorsed or supported by Commodore
+          International Corporation, and it is not an official release of the 1541ultimate project.
+          Please do not ask either of them for help with Ecru;
+          <a href="https://github.com/chrisgleissner/ecru/issues">open an issue here</a> instead, and
+          we will gladly take a look.</li>
+        <li><strong>Builds are automatic.</strong> Each release is built and published by a script,
+          without first being installed on a machine. A nightly build may include changes that have
+          not yet appeared in an official release.</li>
+        <li><strong>For the C64 Ultimate only.</strong> Please do not install Ecru on an Ultimate 64
+          Elite II or on any other device.</li>
+        <li><strong>Your warranty.</strong> Installing firmware that does not come from Commodore may
+          affect the warranty or support that Commodore provides for your machine. If this matters to
+          you, please check with Commodore first.</li>
+        <li><strong>No warranty, no liability.</strong> Ecru is free software, provided "as is",
+          without warranty of any kind, express or implied, including the implied warranties of
+          merchantability and fitness for a particular purpose. You install and use it entirely at
+          your own risk. To the extent permitted by applicable law, nobody who wrote, built or
+          distributed Ecru is liable for any damage, including a machine that no longer starts, lost
+          data, or the cost of repair or recovery
+          (<a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL v3</a>, sections 15 to 17).</li>
+      </ul>
+    </section>
+
+    <section id="recovery">
+      <h2>If an update goes wrong</h2>
+      <p>Don't worry. A firmware update cannot change the chip's JTAG connection, the small door that
+        recovery uses, so a C64 Ultimate that no longer starts after an update can be brought back. Its
+        board has a JTAG header, P5. Through it, a PC loads a working FPGA image and firmware straight
+        into the machine, whatever is stored in its flash. From that working firmware you then install
+        a good update as usual. This is also how Ecru's own refinements are developed and tested.</p>
+      <p>All you need is a small USB adapter (an FT232H board or a USB-Blaster), a few jumper wires, a
+        screwdriver and an evening. The <strong><a href="recovery.html">recovery guide</a></strong> walks
+        you through it step by step, with photos, for Windows, macOS and Linux. Opening the case and
+        working on the board is at your own risk, like everything else here.</p>
+    </section>
+
+    <section id="how">
+      <h2>How Ecru is made</h2>
+      <ul>
+        <li>Every day at 20:00 UK time, a
+          <a href="https://github.com/chrisgleissner/ecru/actions/workflows/nightly.yml">GitHub workflow</a>
+          merges the latest 1541ultimate source into the <code>ecru</code> branch.</li>
+        <li>It releases a new build only when something that goes into the firmware has changed. A day
+          with only documentation or test changes brings no release.</li>
+        <li>The merge is pushed only once it has built, so the branch always builds.</li>
+        <li>Every release names the exact source it was built from, the 1541ultimate commit it
+          contains, and the SHA-256 checksum of every file.</li>
+        <li>Ecru's own code lives in
+          <a href="https://github.com/chrisgleissner/ecru/tree/ecru/software/custom"><code>software/custom/</code></a>
+          and joins the 1541ultimate source through one-line hooks. You can see every difference in a
+          single view: <a href="https://github.com/chrisgleissner/ecru/compare/master...ecru">1541ultimate → Ecru</a>.</li>
+      </ul>
+    </section>
+
+    <section id="build">
+      <h2>Building it yourself</h2>
+      <p>All you need is Git and Docker. The build uses the same toolchain image as the nightly workflow.</p>
+<pre><code>git clone --recurse-submodules --branch ecru https://github.com/chrisgleissner/ecru.git
+cd ecru
+docker run --rm --entrypoint bash -v "$PWD:/__w" -w /__w ghcr.io/gideonz/riscv:latest -c '
+  git config --global --add safe.directory "*"
+  . "$IDF_PATH/export.sh" &gt;/dev/null
+  make u64ii'</code></pre>
+      <p>Your firmware is <code>update.ue2</code> in the checkout folder.
+        <code>make -C software/custom/tests</code> runs Ecru's own host tests.</p>
+    </section>
+
+    <section id="licence">
+      <h2>Licence</h2>
+      <p>Ecru is free software under the
+        <a href="https://github.com/chrisgleissner/ecru/blob/ecru/LICENSE.txt">GNU General Public License v3</a>,
+        just like the 1541ultimate firmware it is built from. Every release links to the exact source
+        it was built from.</p>
+      <p>The firmware image also contains parts that the GPL does not cover, such as ROM images and
+        FPGA bitstreams. They are distributed just as the 1541ultimate project distributes them, and
+        they remain the property of their owners.</p>
+      <p>Commodore, Commodore 64, C64 and C64 Ultimate are trademarks of their respective owners. They
+        appear here only to say which hardware Ecru runs on. Ecru is an independent, non-commercial
+        project and is not affiliated with Commodore International Corporation or the 1541ultimate
+        project.</p>
+    </section>
+  </main>
+
+  <footer>
+    <img src="assets/ecru-mark.svg" alt="" width="40" height="40">
+    <p><a href="firmware.html">Firmware choices</a> ·
+      <a href="recovery.html">Recovery guide</a> ·
+      <a href="https://github.com/chrisgleissner/ecru">Source on GitHub</a> ·
+      <a href="https://github.com/chrisgleissner/ecru/releases">All releases</a> ·
+      <a href="https://github.com/chrisgleissner/ecru/issues">Report a problem</a></p>
+    <p class="fine">This site sets no cookies, runs no scripts and loads nothing from other sites.
+      It is hosted by GitHub Pages, where
+      <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>
+      applies. Fonts: EB Garamond and Inter, under the <a href="fonts/OFL.txt">SIL Open Font License</a>.</p>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: My C64 Ultimate no longer starts
+    url: https://chrisgleissner.github.io/ecru/recovery.html
+    about: The recovery guide brings it back over JTAG, step by step.
+  - name: Which firmware is right for me?
+    url: https://chrisgleissner.github.io/ecru/firmware.html
+    about: Ecru, the official Commodore firmware and the other choices, side by side.

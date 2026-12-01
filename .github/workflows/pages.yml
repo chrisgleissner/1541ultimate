@@ -1,0 +1,51 @@
+# Publishes the Ecru website: .github/site/build.py renders the home page, the
+# guides in .github/docs and the logos in .github/assets. All of it sits outside
+# the firmware sources, so a site change gives no release.
+name: Website
+
+on:
+  push:
+    branches: [ecru]
+    paths:
+      - .github/site/**
+      - .github/docs/**
+      - .github/assets/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: github.repository == 'chrisgleissner/ecru'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+
+      - name: Assemble the site
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet 'markdown-it-py==4.3.0' 'mdit-py-plugins==0.7.0'
+          "$RUNNER_TEMP/venv/bin/python" .github/site/build.py _site
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+      - id: deployment
+        uses: actions/deploy-pages@v5
