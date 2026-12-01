@@ -19,7 +19,7 @@ Releases are unofficial builds without warranty (GPL v3); each release states th
 merges new upstream master commits into this branch (`ci/merge_upstream.sh`). If
 anything that goes into the firmware differs from the latest release
 (`ci/firmware_fingerprint.sh` ignores documentation, tests and CI files), it
-builds `u64ii`, pushes the merge to `ue2-on-c64u` and publishes the release
+builds `u64ii`, pushes the merge to `vanilla` and publishes the release
 `vanilla-<date>` with `vanilla-<date>.ue2`. A day without such a change gives no
 release. Pull before you commit to the branch.
 
@@ -28,7 +28,7 @@ release. Pull before you commit to the branch.
 - A merge conflict fails the run, which names the files. Merge upstream master by
   hand, resolve and push.
 - Start the workflow by hand to release before 20:00.
-- GitHub runs the schedule only while `ue2-on-c64u` is the default branch.
+- GitHub runs the schedule only while `vanilla` is the default branch.
 
 ## Tests
 

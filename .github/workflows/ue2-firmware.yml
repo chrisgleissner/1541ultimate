@@ -192,7 +192,7 @@ jobs:
   publish:
     needs: [check, build]
     if: >-
-      !cancelled() && github.ref == 'refs/heads/ue2-on-c64u' &&
+      !cancelled() && github.ref == 'refs/heads/vanilla' &&
       needs.check.result == 'success' &&
       (needs.build.result == 'success' ||
        (needs.build.result == 'skipped' && needs.check.outputs.merged != github.sha))
@@ -218,14 +218,14 @@ jobs:
           merged=$(bash software/custom/ci/merge_upstream.sh "$UPSTREAM" "$UPSTREAM_SHA")
           [ "$merged" = "$MERGED" ] || { echo "::error::merge gave $merged, expected $MERGED"; exit 1; }
           if [ "$merged" != "$GITHUB_SHA" ]; then
-            if ! git push origin "$merged:refs/heads/ue2-on-c64u"; then
+            if ! git push origin "$merged:refs/heads/vanilla"; then
               # The next run takes up a commit pushed to the branch meanwhile.
-              git fetch --quiet origin ue2-on-c64u
+              git fetch --quiet origin vanilla
               [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ] || exit 1
               echo "::warning::the branch moved during the build; nothing pushed or released"
               exit 0
             fi
-            echo "Pushed $merged to ue2-on-c64u." >>"$GITHUB_STEP_SUMMARY"
+            echo "Pushed $merged to vanilla." >>"$GITHUB_STEP_SUMMARY"
           fi
           echo "done=true" >>"$GITHUB_OUTPUT"
 
@@ -254,7 +254,7 @@ jobs:
           mv dist/firmware.ue2 "dist/$tag.ue2"
           cat >notes.md <<EOF
           Vanilla C64 Ultimate firmware: the public upstream firmware plus the
-          [customizations of this fork](https://github.com/$GITHUB_REPOSITORY/pull/16).
+          [customizations of this fork](https://github.com/$GITHUB_REPOSITORY/pull/17).
 
           **Install:** download \`$tag.ue2\`, copy it to the C64 Ultimate and select **Run Update**.
           This is not the stock Commodore firmware. It is for the C64 Ultimate only, and it is
