@@ -1,24 +1,24 @@
-# Merges upstream master into this branch and publishes the C64 Ultimate (ue2)
-# firmware as a ZIP build artifact.
+# Once a day: merges upstream master into this branch, and when anything that goes
+# into the C64 Ultimate (ue2) firmware changed, builds it and publishes a
+# "vanilla-<date>" release. A day without such a change gives no release.
 #
 # GitHub cannot trigger a workflow from a push to another repository, so the
-# schedule asks upstream for its master commit every hour. The merge is built
-# first and pushed to this branch only when the build succeeded. No secret is
-# needed: software/custom/ci/merge_upstream.sh keeps this branch's workflow files,
-# which the workflow token is allowed to push.
+# schedule asks upstream for its master commit. The merge is built first and
+# pushed to this branch only when the build succeeded. No secret is needed:
+# software/custom/ci/merge_upstream.sh keeps this branch's workflow files, which
+# the workflow token is allowed to push.
 #
 # GitHub runs a schedule only from the repository's default branch.
 name: UE2 firmware
 
 on:
   schedule:
-    - cron: "17 * * * *"
-  push:
-    branches: [ue2-on-c64u]
+    - cron: "0 20 * * *"
+      timezone: "Europe/London"
   workflow_dispatch:
     inputs:
       force:
-        description: Build even if this commit already has a result
+        description: Build even if the firmware sources are unchanged (no release)
         type: boolean
         default: false
 
@@ -43,13 +43,13 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: write # list artifacts, and keep the schedule enabled
+      actions: write # keep the schedule enabled
     outputs:
       upstream: ${{ steps.merge.outputs.upstream }}
       merged: ${{ steps.merge.outputs.merged }}
-      name: ${{ steps.decide.outputs.name }}
+      fingerprint: ${{ steps.decide.outputs.fingerprint }}
+      changed: ${{ steps.decide.outputs.changed }}
       build: ${{ steps.decide.outputs.build }}
-      built: ${{ steps.decide.outputs.built }}
     steps:
       # GitHub disables the schedule of a repository without activity for 60 days.
       - name: Keep the schedule enabled
@@ -74,84 +74,51 @@ jobs:
           status=0
           merged=$(bash software/custom/ci/merge_upstream.sh "$UPSTREAM" "$upstream" 2>merge.log) || status=$?
           cat merge.log
-          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
-            echo "::error::the merge of upstream ${upstream:0:10} failed"
-            exit "$status"
-          fi
-          {
-            echo "upstream=$upstream"
-            echo "merged=$merged"
-          } >>"$GITHUB_OUTPUT"
-
-      - name: Decide what to do
-        id: decide
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FORCE: ${{ inputs.force }}
-          UPSTREAM_SHA: ${{ steps.merge.outputs.upstream }}
-          MERGED: ${{ steps.merge.outputs.merged }}
-        run: |
-          set -euo pipefail
-          count() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" \
-              --jq '[.artifacts[] | select(.expired | not)] | length'
-          }
-          # A conflict has no merged commit. It fails one run, not every hour.
-          if [ -z "$MERGED" ]; then
-            marker="ue2-conflict-${UPSTREAM_SHA:0:10}-${GITHUB_SHA:0:10}.txt"
+          if [ "$status" -eq 2 ]; then
             {
-              echo "Upstream master ${UPSTREAM_SHA:0:10} conflicts with this branch. Resolve it with:"
+              echo "Upstream master ${upstream:0:10} conflicts with this branch. Resolve it with:"
               echo '```'
               echo "git fetch $UPSTREAM master && git merge FETCH_HEAD"
               echo '```'
               echo "Conflicting files:"
               { grep -v -e '^Auto-merging' -e '^CONFLICT' -e '^Automatic merge' merge.log || true; } | sed 's/^/- /'
             } >>"$GITHUB_STEP_SUMMARY"
-            {
-              echo "build=false"
-              echo "built=false"
-              echo "name=$marker"
-            } >>"$GITHUB_OUTPUT"
-            if [ "$(count "$marker")" -eq 0 ]; then
-              echo "$GITHUB_RUN_ID" >"$marker"
-              echo "conflict=$marker" >>"$GITHUB_OUTPUT"
-            else
-              echo "::warning::upstream still conflicts with this branch"
-            fi
-            exit 0
+            echo "::error::upstream master conflicts with this branch; see the run summary"
           fi
-          name="ue2-firmware-up-${UPSTREAM_SHA:0:10}-${MERGED:0:10}"
-          built=$(count "$name.zip")
-          failed=$(count "ue2-failed-${MERGED:0:10}.txt")
-          build=true
-          reason="no firmware for this commit yet"
-          if [ "$FORCE" != "true" ] && [ "$built" -gt 0 ]; then
-            build=false
-            reason="firmware already built"
-          elif [ "$FORCE" != "true" ] && [ "$failed" -ge 3 ]; then
-            build=false
-            reason="failed $failed times; start the workflow with 'force' to retry"
-          fi
+          [ "$status" -eq 0 ] || exit "$status"
           {
-            echo "build=$build"
-            echo "built=$([ "$built" -gt 0 ] && echo true || echo false)"
-            echo "name=$name"
+            echo "upstream=$upstream"
+            echo "merged=$merged"
           } >>"$GITHUB_OUTPUT"
-          echo "$name: $reason" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Record the conflict
-        if: steps.decide.outputs.conflict != ''
-        uses: actions/upload-artifact@v7
-        with:
-          path: ${{ steps.decide.outputs.conflict }}
-          archive: false
-          retention-days: 90
-
-      - name: Report the conflict
-        if: steps.decide.outputs.conflict != ''
+      - name: Compare with the latest release
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+          MERGED: ${{ steps.merge.outputs.merged }}
         run: |
-          echo "::error::upstream master conflicts with this branch; see the run summary"
-          exit 1
+          set -euo pipefail
+          fingerprint=$(bash software/custom/ci/firmware_fingerprint.sh "$MERGED")
+          # A query that fails must not read as "no release yet".
+          latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select((.draft | not) and (.tag_name | startswith("vanilla-"))) | [.created_at, .tag_name] | @tsv' |
+            sort | tail -1 | cut -f2)
+          released=
+          if [ -n "$latest" ]; then
+            released=$(gh release view "$latest" --repo "$GITHUB_REPOSITORY" --json body --jq .body |
+              tr -d '\r' | sed -n 's/^Firmware fingerprint: `\([0-9a-f]*\)`$/\1/p')
+          fi
+          changed=true
+          [ "$fingerprint" != "$released" ] || changed=false
+          build=$changed
+          [ "$FORCE" != "true" ] || build=true
+          {
+            echo "fingerprint=$fingerprint"
+            echo "changed=$changed"
+            echo "build=$build"
+          } >>"$GITHUB_OUTPUT"
+          echo "Latest release: ${latest:-none}. Firmware changed: $changed." | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Runs upstream code, so it has no permission to write.
   build:
@@ -162,7 +129,6 @@ jobs:
     env:
       UPSTREAM_SHA: ${{ needs.check.outputs.upstream }}
       MERGED: ${{ needs.check.outputs.merged }}
-      NAME: ${{ needs.check.outputs.name }}
     steps:
       - name: Check out this branch
         uses: actions/checkout@v7
@@ -176,6 +142,8 @@ jobs:
           merged=$(bash software/custom/ci/merge_upstream.sh "$UPSTREAM" "$UPSTREAM_SHA")
           [ "$merged" = "$MERGED" ] || { echo "::error::merge gave $merged, expected $MERGED"; exit 1; }
           git submodule update --init --recursive
+          # The firmware reports the nearest tag; release tags would replace upstream's.
+          git tag -l 'vanilla-*' | xargs -r git tag -d
 
       - name: Check the customizations
         run: make -C software/custom/tests
@@ -201,56 +169,42 @@ jobs:
         run: |
           set -euo pipefail
           mkdir dist
-          cp update.ue2 "dist/update_${NAME#ue2-firmware-}.ue2"
+          cp update.ue2 dist/firmware.ue2
           {
             echo "built commit:    $MERGED"
             echo "upstream master: $UPSTREAM_SHA"
-            echo "branch before:   $GITHUB_SHA ($GITHUB_REF_NAME)"
             echo "build image:     $(docker image inspect --format '{{index .RepoDigests 0}}' "$BUILD_IMAGE")"
             echo "workflow run:    $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            (cd dist && sha256sum ./*.ue2)
+            (cd dist && sha256sum firmware.ue2)
           } >dist/BUILD-INFO.txt
-          (cd dist && zip -9 "../$NAME.zip" ./*.ue2 BUILD-INFO.txt)
           cat dist/BUILD-INFO.txt >>"$GITHUB_STEP_SUMMARY"
 
       - name: Upload the firmware ZIP
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ env.NAME }}.zip
-          archive: false
+          name: ue2-firmware
+          path: dist/
           if-no-files-found: error
           retention-days: 90
 
-      # Counted by the check job, so a commit that cannot build is not retried
-      # every hour.
-      - name: Record the failure
-        if: failure() || cancelled()
-        run: echo "$GITHUB_RUN_ID" >"ue2-failed-${MERGED:0:10}.txt"
-
-      - name: Upload the failure record
-        if: failure() || cancelled()
-        uses: actions/upload-artifact@v7
-        with:
-          path: ue2-failed-*.txt
-          archive: false
-          retention-days: 30
-
-  # Pushes the merge once it has built, in this run or an earlier one whose push
-  # did not happen. Runs no code from upstream.
-  push:
+  # Pushes the merge once it is known to build, and releases new firmware. Runs no
+  # code from upstream.
+  publish:
     needs: [check, build]
     if: >-
       !cancelled() && github.ref == 'refs/heads/ue2-on-c64u' &&
-      needs.check.outputs.merged != '' && needs.check.outputs.merged != github.sha &&
+      needs.check.result == 'success' &&
       (needs.build.result == 'success' ||
-       (needs.build.result == 'skipped' && needs.check.outputs.built == 'true'))
+       (needs.build.result == 'skipped' && needs.check.outputs.merged != github.sha))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
     env:
+      GH_TOKEN: ${{ github.token }}
       UPSTREAM_SHA: ${{ needs.check.outputs.upstream }}
       MERGED: ${{ needs.check.outputs.merged }}
+      FINGERPRINT: ${{ needs.check.outputs.fingerprint }}
     steps:
       - name: Check out this branch
         uses: actions/checkout@v7
@@ -258,18 +212,60 @@ jobs:
           fetch-depth: 0
 
       - name: Merge upstream master and push
+        id: push
         run: |
           set -euo pipefail
           merged=$(bash software/custom/ci/merge_upstream.sh "$UPSTREAM" "$UPSTREAM_SHA")
           [ "$merged" = "$MERGED" ] || { echo "::error::merge gave $merged, expected $MERGED"; exit 1; }
-          if git push origin "$merged:refs/heads/ue2-on-c64u"; then
+          if [ "$merged" != "$GITHUB_SHA" ]; then
+            if ! git push origin "$merged:refs/heads/ue2-on-c64u"; then
+              # The next run takes up a commit pushed to the branch meanwhile.
+              git fetch --quiet origin ue2-on-c64u
+              [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ] || exit 1
+              echo "::warning::the branch moved during the build; nothing pushed or released"
+              exit 0
+            fi
             echo "Pushed $merged to ue2-on-c64u." >>"$GITHUB_STEP_SUMMARY"
-            exit 0
           fi
-          # A commit pushed to the branch during the build starts its own run.
-          git fetch --quiet origin ue2-on-c64u
-          if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
-            echo "::warning::the branch moved during the build; nothing pushed"
-            exit 0
-          fi
-          exit 1
+          echo "done=true" >>"$GITHUB_OUTPUT"
+
+      - name: Fetch the firmware
+        if: >-
+          steps.push.outputs.done == 'true' && needs.build.result == 'success' &&
+          needs.check.outputs.changed == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: ue2-firmware
+          path: dist
+
+      - name: Create the release
+        if: >-
+          steps.push.outputs.done == 'true' && needs.build.result == 'success' &&
+          needs.check.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          date=$(TZ=Europe/London date +%Y%m%d)
+          tag="vanilla-$date"
+          n=1
+          while git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; do
+            n=$((n + 1))
+            tag="vanilla-$date-$n"
+          done
+          mv dist/firmware.ue2 "dist/$tag.ue2"
+          cat >notes.md <<EOF
+          Vanilla C64 Ultimate firmware: the public upstream firmware plus the
+          [customizations of this fork](https://github.com/$GITHUB_REPOSITORY/pull/16).
+
+          **Install:** download \`$tag.ue2\`, copy it to the C64 Ultimate and select **Run Update**.
+          This is not the stock Commodore firmware. It is for the C64 Ultimate only, and it is
+          built automatically: it has not been tested on a machine.
+
+          - Upstream master: GideonZ/1541ultimate@$UPSTREAM_SHA
+          - Built commit: $MERGED
+          - SHA-256: \`$(sha256sum "dist/$tag.ue2" | cut -d' ' -f1)\`
+
+          Firmware fingerprint: \`$FINGERPRINT\`
+          EOF
+          gh release create "$tag" "dist/$tag.ue2" --repo "$GITHUB_REPOSITORY" \
+            --target "$MERGED" --title "$tag" --notes-file notes.md --latest
+          echo "Released $tag." >>"$GITHUB_STEP_SUMMARY"

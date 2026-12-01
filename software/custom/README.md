@@ -11,19 +11,21 @@ the host tests; the workflow runs it on every build.
 | SID player rewind and fast forward; on `u64ii`, the video standard of the tune while it plays | `sid_session_*`, `sid_override.h` (the player is in `6502/sidcrt`) | `io/c64/c64_subsys.cc`, `filetypes/filetype_sid.cc`, `u64/u64_config.cc` |
 | Case and keyboard lighting | `lights*.h`, `case_layout.h`, `keyboard_layout.h`, `sid_activity.h` | `u64/led_strip.cc` |
 
-## Firmware builds
+## Firmware releases
 
-`.github/workflows/ue2-firmware.yml` asks upstream for its master commit every
-hour. It merges a new commit with this branch (`ci/merge_upstream.sh`), builds
-`u64ii`, attaches `ue2-firmware-up-<upstream>-<built commit>.zip` to the run and,
-when the build succeeded, pushes the merge to `ue2-on-c64u`. Pull before you
-commit to the branch.
+`.github/workflows/ue2-firmware.yml` runs every day at 20:00 (Europe/London). It
+merges new upstream master commits into this branch (`ci/merge_upstream.sh`). If
+anything that goes into the firmware differs from the latest release
+(`ci/firmware_fingerprint.sh` ignores documentation, tests and CI files), it
+builds `u64ii`, pushes the merge to `ue2-on-c64u` and publishes the release
+`vanilla-<date>` with `vanilla-<date>.ue2`. A day without such a change gives no
+release. Pull before you commit to the branch.
 
 - The branch keeps its own `.github/workflows`; upstream workflow changes are not
   merged. GitHub does not let the workflow token push them.
-- A merge conflict fails one run, which names the files. Merge upstream master by
+- A merge conflict fails the run, which names the files. Merge upstream master by
   hand, resolve and push.
-- A commit that fails to build three times waits for a manual run with `force`.
+- Start the workflow by hand to release before 20:00.
 - GitHub runs the schedule only while `ue2-on-c64u` is the default branch.
 
 ## Tests
