@@ -52,6 +52,7 @@ jobs:
       upstream: ${{ steps.merge.outputs.upstream }}
       merged: ${{ steps.merge.outputs.merged }}
       fingerprint: ${{ steps.decide.outputs.fingerprint }}
+      previous_tag: ${{ steps.decide.outputs.previous_tag }}
       changed: ${{ steps.decide.outputs.changed }}
       build: ${{ steps.decide.outputs.build }}
     steps:
@@ -106,13 +107,18 @@ jobs:
           set -euo pipefail
           fingerprint=$(bash software/custom/ci/firmware_fingerprint.sh "$MERGED")
           # A query that fails must not read as "no release yet".
-          latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select((.draft | not) and (.tag_name | startswith("ecru-") or startswith("vanilla-"))) | [.created_at, .tag_name] | @tsv' |
-            sort | tail -1 | cut -f2)
-          released=
-          if [ -n "$latest" ]; then
-            released=$(gh release view "$latest" --repo "$GITHUB_REPOSITORY" --json body --jq .body |
-              tr -d '\r' | sed -n 's/^Firmware fingerprint: `\([0-9a-f]*\)`$/\1/p')
+          prior=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -c 'flatten | map(select(.published_at and (.draft | not) and
+              (.tag_name | test("^(ecru|vanilla)-[0-9]{8}(-[0-9]+)?$")))) | max_by([.published_at, .id])')
+          latest=$(jq -r '.tag_name // empty' <<<"$prior")
+          # The backticks in the pattern are Markdown delimiters.
+          # shellcheck disable=SC2016
+          released=$(jq -r '.body // empty' <<<"$prior" | tr -d '\r' |
+            sed -nE 's/^(\*\*)?Firmware fingerprint:(\*\*)? `([0-9a-f]{64})`[[:space:]]*$/\3/; T; p; q')
+          # Recompute an older fingerprint with today's path rules when its tag is available.
+          if [ "$fingerprint" != "$released" ] && [ -n "$latest" ] &&
+             prior_commit=$(git rev-parse --verify --quiet "refs/tags/$latest^{commit}"); then
+            released=$(bash software/custom/ci/firmware_fingerprint.sh "$prior_commit")
           fi
           changed=true
           [ "$fingerprint" != "$released" ] || changed=false
@@ -121,6 +127,7 @@ jobs:
           [ "$FORCE" != "true" ] || build=true
           {
             echo "fingerprint=$fingerprint"
+            echo "previous_tag=$latest"
             echo "changed=$changed"
             echo "build=$build"
           } >>"$GITHUB_OUTPUT"
@@ -214,6 +221,7 @@ jobs:
       UPSTREAM_SHA: ${{ needs.check.outputs.upstream }}
       MERGED: ${{ needs.check.outputs.merged }}
       FINGERPRINT: ${{ needs.check.outputs.fingerprint }}
+      PREVIOUS_TAG: ${{ needs.check.outputs.previous_tag }}
     steps:
       - name: Check out this branch
         uses: actions/checkout@v7
@@ -229,12 +237,17 @@ jobs:
           if [ "$merged" != "$GITHUB_SHA" ]; then
             if ! git push origin "$merged:refs/heads/ecru"; then
               # The next run takes up a commit pushed to the branch meanwhile.
-              git fetch --quiet origin ecru
-              [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ] || exit 1
+              tip=$(git ls-remote --exit-code origin refs/heads/ecru | cut -f1)
+              [ "$tip" != "$GITHUB_SHA" ] || exit 1
               echo "::warning::the branch moved during the build; nothing pushed or released"
               exit 0
             fi
             echo "Pushed $merged to ecru." >>"$GITHUB_STEP_SUMMARY"
+          fi
+          tip=$(git ls-remote --exit-code origin refs/heads/ecru | cut -f1)
+          if [ "$tip" != "$merged" ]; then
+            echo "::warning::ecru advanced during the build; skipping release of $merged"
+            exit 0
           fi
           echo "done=true" >>"$GITHUB_OUTPUT"
 
@@ -253,27 +266,35 @@ jobs:
           needs.check.outputs.changed == 'true'
         run: |
           set -euo pipefail
-          date=$(TZ=Europe/London date +%Y%m%d)
-          tag="ecru-$date"
+          read -r day title_date < <(TZ=Europe/London date +'%Y%m%d %-d %B %Y')
+          tag="ecru-$day"
+          # Tags can exist without releases, and failed asset uploads can leave drafts.
+          used_tags=$(git ls-remote --tags --refs origin "refs/tags/ecru-$day*" | cut -f2 | sed 's|^refs/tags/||')
+          release_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
           n=1
-          while git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; do
+          suffix=
+          while grep -Fxq "$tag" <<<"$used_tags"$'\n'"$release_tags"; do
             n=$((n + 1))
-            tag="ecru-$date-$n"
+            tag="ecru-$day-$n"
+            suffix=" (build $n)"
           done
+          (cd dist && sed -n '/^[0-9a-f]\{64\}  /p' BUILD-INFO.txt | sha256sum --check)
           mv dist/firmware.ue2 "dist/$tag.ue2"
           mv dist/firmware.cfw "dist/$tag.cfw"
           mv dist/ultimate.bin "dist/$tag-ultimate.bin"
-          rm -f dist/BUILD-INFO.txt # the notes carry its facts
-          # The previous release gives the changes to list; a failed query must fail the run.
-          latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select((.draft | not) and ((.tag_name | startswith("ecru-")) or (.tag_name | startswith("vanilla-")))) | [.created_at, .tag_name] | @tsv' |
-            sort | tail -1 | cut -f2)
-          : >previous.md
-          [ -z "$latest" ] || gh release view "$latest" --repo "$GITHUB_REPOSITORY" --json body --jq .body >previous.md
-          bash software/custom/ci/release_notes.sh "$tag" "$MERGED" "$UPSTREAM_SHA" "$FINGERPRINT" \
-            dist previous.md >notes.md
+          sed -e "s/  firmware\.ue2$/  $tag.ue2/" -e "s/  firmware\.cfw$/  $tag.cfw/" \
+            -e "s/  ultimate\.bin$/  $tag-ultimate.bin/" dist/BUILD-INFO.txt >"dist/$tag-build-info.txt"
+          previous_notes=
+          if [ -n "$PREVIOUS_TAG" ]; then
+            previous_notes=previous.md
+            gh release view "$PREVIOUS_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body >"$previous_notes"
+          fi
+          # Run the generator from the workflow's checkout revision, before the upstream merge.
+          git show "$GITHUB_SHA:software/custom/ci/release_notes.sh" |
+            bash -s -- "$MERGED" "$UPSTREAM_SHA" "$FINGERPRINT" "$PREVIOUS_TAG" "$previous_notes" >notes.md
           cat notes.md >>"$GITHUB_STEP_SUMMARY"
-          gh release create "$tag" "dist/$tag.cfw" "dist/$tag.ue2" "dist/$tag-ultimate.bin" --repo "$GITHUB_REPOSITORY" \
-            --target "$MERGED" --title "Ecru $(TZ=Europe/London date +'%-d %B %Y')${tag#ecru-$date}" \
+          gh release create "$tag" "dist/$tag.cfw" "dist/$tag.ue2" "dist/$tag-ultimate.bin" \
+            "dist/$tag-build-info.txt" --repo "$GITHUB_REPOSITORY" \
+            --target "$MERGED" --title "Ecru $title_date$suffix" \
             --notes-file notes.md --latest
           echo "Released $tag." >>"$GITHUB_STEP_SUMMARY"

@@ -17,15 +17,15 @@ the host tests; the workflow runs it on every build.
 `.github/workflows/nightly.yml` runs every day at 20:00 (Europe/London). It
 merges new 1541ultimate master commits into `ecru` (`ci/merge_upstream.sh`). If
 anything that goes into the firmware differs from the latest release
-(`ci/firmware_fingerprint.sh` ignores documentation, tests and CI files), it
+(`ci/firmware_fingerprint.sh` ignores documentation, tests, CI files and the
+U2+L FPGA project), it
 builds `u64ii`, pushes the merge to `ecru` and publishes the release
 `ecru-<date>` with `ecru-<date>.ue2`. A day without such a change gives no
 release. Pull before you commit to the branch.
 
-- `ci/release_notes.sh` writes the release notes: the 1541ultimate pull requests
-  and the Ecru firmware commits since the previous release, then the feature list
-  between the `ecru:features` markers in `.github/README.md`, so the README and the
-  releases always describe the same features.
+- `ci/release_notes.sh` summarizes the 1541ultimate and Ecru firmware changes
+  since the previous published release. The release links to the installation
+  and recovery guides. The build-info asset carries the checksums and provenance.
 - The branch keeps its own `.github/workflows`; 1541ultimate workflow changes are
   not merged. GitHub does not let the workflow token push them.
 - A merge conflict fails the run, which names the files. Merge 1541ultimate master

@@ -20,7 +20,7 @@ cd "$work/repo"
 base=$(change software/u64/a.cc base)
 for path in README.md software/custom/README.md doc/a.txt tests/a.py .github/workflows/a.yml \
             software/custom/tests/a.cc software/custom/ci/a.sh software/api/tests/a.cc \
-            target/pc/linux/a.cc software/test/a.cc run-tests; do
+            target/pc/linux/a.cc target/fpga/u2plus_ecp5/u2p_ecp5.fdc software/test/a.cc run-tests; do
     [ "$(change "$path" new)" = "$base" ] || fail "$path changed the fingerprint"
 done
 previous=$base

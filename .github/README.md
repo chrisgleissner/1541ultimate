@@ -39,7 +39,6 @@ that blinks after `READY.`, waiting for you to begin.
 
 ## What you get
 
-<!-- ecru:features -->
 - **Always up to date.** Every evening Ecru picks up the latest 1541ultimate source. Whenever
   something in the firmware has changed, a new build appears the same night.
 - **Online search, your way.** In the search window, press <kbd>C=</kbd>+<kbd>W</kbd> to switch
@@ -53,7 +52,6 @@ that blinks after `READY.`, waiting for you to begin.
   used by the stock firmware, so apps that talk to the REST API carry on working.
 - **Everything else, just as you know it.** The menus, settings, file browser and REST API are
   those of the 1541ultimate firmware.
-<!-- /ecru:features -->
 
 ## Installing Ecru
 
@@ -124,8 +122,9 @@ at your own risk, like everything else here.
 - It releases a new build only when something that goes into the firmware has changed. A day
   with only documentation or test changes brings no release.
 - The merge is pushed only once it has built, so the branch always builds.
-- Every release names the exact source it was built from, the 1541ultimate commit it contains,
-  and the SHA-256 checksum of every file.
+- Each release summarizes firmware changes since the previous release and names the exact
+  Ecru and 1541ultimate source commits. Its build-info asset records the build image, workflow
+  run, and SHA-256 checksums of the firmware and recovery files.
 - Ecru's own code lives in [`software/custom/`](https://github.com/chrisgleissner/ecru/tree/ecru/software/custom)
   and joins the 1541ultimate source through one-line hooks. You can see every difference in a
   single view: [1541ultimate → Ecru](https://github.com/chrisgleissner/ecru/compare/master...ecru).

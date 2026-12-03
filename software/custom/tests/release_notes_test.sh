@@ -25,7 +25,12 @@ up_prev=$(git rev-parse HEAD)
 git checkout --quiet ecru
 git -c user.name=t -c user.email=t@example.invalid merge --quiet --no-edit "$up_prev"
 built_prev=$(git rev-parse HEAD)
-printf -- '- Built commit: %s\n- 1541ultimate source: GideonZ/1541ultimate@%s\n' "$built_prev" "$up_prev" >"$work/prev.md"
+prev_tag=vanilla-20261201
+git tag "$prev_tag"
+# The manually edited release used bold labels, inline code, and CRLFs.
+# shellcheck disable=SC2016
+printf -- '- **Built commit:** `%s`\r\n- **1541ultimate source:** `GideonZ/1541ultimate@%s`\r\n' \
+    "$built_prev" "$up_prev" >"$work/prev.md"
 
 git checkout --quiet master
 git checkout --quiet -b feature
@@ -33,43 +38,66 @@ change software/c.cc pr "Work in a pull request"
 git checkout --quiet master
 git -c user.name=t -c user.email=t@example.invalid merge --quiet --no-ff feature \
     -m "Merge pull request #12 from someone/feature" -m "Fix the drive (#7), thanks @bob"
-change software/d.cc direct "Direct upstream commit"
+change software/d.cc direct "Keep the recorder display working (#13)"
+change README.txt docs "Clarify upstream documentation"
+change software/api/host/tests/probe.cc test "Extend upstream host tests"
+change target/fpga/u2plus_ecp5/u2p_ecp5.fdc clocks "Fix U2+L FPGA timing constraints"
 up=$(git rev-parse HEAD)
 
 git checkout --quiet ecru
 change software/custom/lights.h on "Make the lights brighter"
+change software/custom/lights.h off "Make the lights brighter"
 change .github/README.md more "Reword the README"
 change software/custom/tests/t.sh t "Test the lights"
+change release_notes.txt text "Revise historical notes"
 git -c user.name=t -c user.email=t@example.invalid merge --quiet --no-edit "$up"
 built=$(git rev-parse HEAD)
 
-mkdir "$work/dist"
-echo cfw >"$work/dist/ecru-1.cfw"
-notes=$(bash "$script" ecru-1 "$built" "$up" fp "$work/dist" "$work/prev.md")
-has "**From 1541ultimate**"
-has "- Direct upstream commit"
+notes=$(bash "$script" "$built" "$up" fp "$prev_tag" "$work/prev.md")
+has "**1541ultimate**"
+has "- Keep the recorder display working ([PR 13](https://github.com/GideonZ/1541ultimate/pull/13))"
 has "- Fix the drive (GideonZ/1541ultimate#7), thanks \`@bob\` ([PR 12](https://github.com/GideonZ/1541ultimate/pull/12))"
 lacks "Work in a pull request"
 lacks "Old upstream change"
-has "**In Ecru's own additions**"
+lacks "Clarify upstream documentation"
+lacks "Extend upstream host tests"
+lacks "Fix U2+L FPGA timing constraints"
+has "**Ecru**"
 has "- Make the lights brighter"
+[ "$(grep -cF -- '- Make the lights brighter' <<<"$notes")" -eq 1 ] || fail "duplicate title"
 lacks "Reword the README"
 lacks "Test the lights"
-has "- **Lights.** They glow."
-lacks "ecru:features"
+lacks "Revise historical notes"
+lacks "They glow."
+lacks "## Install"
+lacks "Initial Ecru firmware release."
 has "Built commit: $built"
 has "GideonZ/1541ultimate@$up"
 has "/compare/$built_prev...$built"
-has "SHA-256 of \`ecru-1.cfw\`: \`$(sha256sum "$work/dist/ecru-1.cfw" | cut -d' ' -f1)\`"
 has "Firmware fingerprint: \`fp\`"
+has "build-info asset"
 
-# The notes repeat the lines they read, so they can serve as the next previous notes.
-notes=$(bash "$script" ecru-2 "$built" "$up" fp "$work/dist" <(echo "$notes"))
-has "Nothing visible changed since the previous build."
+# The new notes can serve as input to the next release, even without a local tag.
+notes=$(bash "$script" "$built" "$up" fp '' <(printf '%s\n' "$notes"))
+has "No firmware changes to list since the previous release."
+lacks "Make the lights brighter"
+lacks "Keep the recorder display working"
 
-notes=$(bash "$script" ecru-3 "$built" "$up" fp "$work/dist")
-has "This is the first Ecru build."
-notes=$(printf -- '- Built commit: %040d\n' 0 | bash "$script" ecru-4 "$built" "$up" fp "$work/dist" /dev/stdin)
-has "This is the first Ecru build."
+# If the body has lost its metadata, the tag still gives the Ecru delta.
+notes=$(bash "$script" "$built" "$up" fp "$prev_tag" /dev/null)
+has "The previous upstream revision is unavailable"
+has "Make the lights brighter"
+lacks "Initial Ecru firmware release."
+
+notes=$(bash "$script" "$built" "$up" fp)
+has "Initial Ecru firmware release."
+
+for n in {1..8}; do
+    change software/custom/lights.h "$n" "Follow-up $n"
+done
+notes=$(bash "$script" HEAD "$up" fp '' <(printf -- '- Built commit: %s\n- 1541ultimate source: GideonZ/1541ultimate@%s\n' "$built" "$up"))
+has "Follow-up 8"
+lacks "Follow-up 2"
+has "2 more in the full comparison."
 
 echo "release_notes_test: OK"

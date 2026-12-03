@@ -1,118 +1,114 @@
 #!/usr/bin/env bash
-# usage: release_notes.sh <tag> <built-commit> <upstream-commit> <fingerprint> <release-folder> [previous-notes-file]
-#
-# Prints the notes of an Ecru release in Markdown: what changed since the previous
-# release, in the words of the pull requests and commits, then what Ecru adds to
-# 1541ultimate, taken from the README so the two never disagree. Run it from the
-# root of a checkout that holds both commits and the previous release's commits.
-#
-# The previous notes give the previous built and upstream commits through the lines
-# "Built commit: <sha>" and "GideonZ/1541ultimate@<sha>", which these notes repeat.
+# usage: release_notes.sh <built-commit> <upstream-commit> <fingerprint> [previous-tag] [previous-notes-file]
+# Summarize only the firmware changes since the last published release.
+# The backticks in the parsing expressions are Markdown delimiters.
+# shellcheck disable=SC2016
 set -euo pipefail
 
-tag=$1 built=$2 upstream=$3 fingerprint=$4 files=$5 previous=${6:-}
+built=$1 upstream=$2 fingerprint=$3 previous_tag=${4:-} previous=${5:-}
 repo=${GITHUB_REPOSITORY:-chrisgleissner/ecru}
 web="https://github.com/$repo"
 upstream_web="https://github.com/GideonZ/1541ultimate"
-max=40
 
-prev_built= prev_upstream=
-if [ -n "$previous" ] && [ -r "$previous" ]; then
-    prev_notes=$(tr -d '\r' <"$previous")
-    prev_built=$(sed -n 's/.*Built commit: `\{0,1\}\([0-9a-f]\{40\}\).*/\1/p' <<<"$prev_notes" | head -1)
-    prev_upstream=$(sed -n 's/.*GideonZ\/1541ultimate@\([0-9a-f]\{40\}\).*/\1/p' <<<"$prev_notes" | head -1)
+prev_built='' prev_upstream=''
+if [ -n "$previous_tag" ]; then
+    prev_built=$(git rev-parse --verify --quiet "refs/tags/$previous_tag^{commit}" || true)
 fi
-known() { [ -n "$1" ] && git cat-file -e "$1^{commit}" 2>/dev/null && git merge-base --is-ancestor "$1" "$2"; }
+if [ -n "$previous" ]; then
+    # Older release bodies used both plain and bold labels, including with CRLFs.
+    previous_body=$(cat "$previous")
+    if [ -z "$prev_built" ]; then
+        prev_built=$(sed -nE 's/^(- )?(\*\*)?Built commit:(\*\*)? `?([0-9a-f]{40})(`|[[:space:]]|$).*/\4/; T; p; q' <<<"$previous_body")
+    fi
+    prev_upstream=$(sed -nE 's/^(- )?(\*\*)?1541ultimate source:(\*\*)? `?GideonZ\/1541ultimate@([0-9a-f]{40})(`|[[:space:]]|$).*/\4/; T; p; q' <<<"$previous_body")
+fi
 
-# One line per change, newest first, at most $max. Pull request merges show the
-# pull request's title, which GitHub stores as the first line of the body. Options
-# for git log come before "--", paths after it. A "#123" names an upstream issue,
-# not one of this repository, and an "@name" must not notify anyone.
+# Keep these exclusions in step with firmware_fingerprint.sh.
+firmware_paths=(
+    .
+    ':(exclude,top).github' ':(exclude,top)doc' ':(exclude,top)tests' ':(exclude,top)target/pc'
+    ':(exclude,top)target/fpga/u2plus_ecp5'
+    ':(exclude,top)software/test' ':(exclude,top)software/custom/ci' ':(exclude,top)software/custom/tests'
+    ':(exclude,glob)software/*/**/tests/**' ':(exclude,glob)**/*.md'
+    ':(exclude,top)AUTHORS.txt' ':(exclude,top)CONTRIBUTING.md' ':(exclude,top)README.txt'
+    ':(exclude,top)changes.txt' ':(exclude,top)release_notes.txt' ':(exclude,top)run-tests'
+    ':(exclude,top).gitignore' ':(exclude,top).clang-format' ':(exclude,top).dir-locals.el' ':(exclude,top).project'
+)
+
+known() { [ -n "$1" ] && git merge-base --is-ancestor "$1" "$2" 2>/dev/null; }
+
+# Prefer PR titles where GitHub recorded one. Cap each list and link to the full
+# comparison below. Show @names as text to avoid notifying people on each release.
 list() {
-    local base=$1 head=$2 link=$3; shift 3
-    local opts=() paths=()
-    while [ $# -gt 0 ] && [ "$1" != "--" ]; do opts+=("$1"); shift; done
-    [ $# -gt 0 ] && shift
-    paths=("$@")
-    git log --format='%H%x09%s%x09%b%x1e' "${opts[@]}" "$base..$head" -- "${paths[@]}" | tr -d '\r' |
-        awk -v RS='\036' -F'\t' -v max="$max" -v link="$link" '
-            NF < 2 { next }
-            {
-                sub(/^\n+/, "", $1); split($3, body, "\n"); line = $2
-                if (match($2, /^Merge pull request #[0-9]+/)) {
-                    n = substr($2, 21, RLENGTH - 20)
-                    line = (body[1] != "" ? body[1] : $2)
-                    if (link != "") line = line " ([PR " n "](" link "/pull/" n "))"
+    local link=$1
+    shift
+    git log --format='%s%x09%b%x1e' "$@" -- "${firmware_paths[@]}" | tr -d '\r' |
+        awk -v RS='\036' -F'\t' -v max=6 -v link="$link" '
+            NF {
+                title = $1
+                sub(/^\n+/, "", title)
+                pr = ""
+                if (match(title, /^Merge pull request #[0-9]+/)) {
+                    pr = substr(title, 21, RLENGTH - 20)
+                    split($2, body, "\n")
+                    if (body[1] != "") title = body[1]
+                } else if (match(title, / \(#[0-9]+\)$/)) {
+                    pr = substr(title, RSTART + 3, RLENGTH - 4)
+                    title = substr(title, 1, RSTART - 1)
                 }
-                if (++count <= max) print "- " line
+                if (title == "" || seen[title, pr]++) next
+                if (pr != "") title = title " ([PR " pr "](" link "/pull/" pr "))"
+                if (++count <= max) print "- " title
             }
-            END { if (count > max) print "- and " count - max " more" }' |
-        sed -E -e 's/(^|[^A-Za-z0-9/])#([0-9]+)/\1GideonZ\/1541ultimate#\2/g' \
-               -e 's/(^|[^A-Za-z0-9`])@([A-Za-z0-9-]+)/\1`@\2`/g'
+            END { if (count > max) print "- " count - max " more in the full comparison." }' |
+        sed -E 's/(^|[^A-Za-z0-9`])@([A-Za-z0-9-]+)/\1`@\2`/g'
 }
 
-echo "**Raw, nightly firmware for the C64 Ultimate.** This build is the open-source 1541ultimate"
-echo "firmware with Ecru's quality-of-life additions, built for the C64 Ultimate."
+echo "## Changes"
 echo
-echo "## What's new in this build"
-echo
-if known "$prev_upstream" "$upstream" && known "$prev_built" "$built"; then
-    from_upstream=$(list "$prev_upstream" "$upstream" "$upstream_web" --first-parent)
-    # Only Ecru commits that change the firmware: the same paths the fingerprint counts.
-    from_ecru=$(list "$prev_built" "$built" "" --no-merges "^$upstream" -- . \
-        ':!.github' ':!doc' ':!tests' ':!target/pc' ':!software/test' ':!software/custom/ci' \
-        ':!software/custom/tests' ':!software/*/tests' ':!*.md')
+if [ -z "$previous_tag$previous" ]; then
+    echo "Initial Ecru firmware release."
+    echo
+else
+    from_upstream='' from_ecru=''
+    known "$prev_upstream" "$upstream" || prev_upstream=
+    known "$prev_built" "$built" || prev_built=
+    if [ -n "$prev_upstream" ]; then
+        from_upstream=$(list "$upstream_web" --first-parent "$prev_upstream..$upstream" |
+            sed -E 's/(^|[^A-Za-z0-9/])#([0-9]+)/\1GideonZ\/1541ultimate#\2/g')
+    else
+        echo "The previous upstream revision is unavailable for comparison."
+        echo
+    fi
+    if [ -n "$prev_built" ]; then
+        from_ecru=$(list "$web" --no-merges "$prev_built..$built" "^$upstream")
+    else
+        echo "The previous Ecru revision is unavailable for comparison."
+        echo
+    fi
     if [ -n "$from_upstream" ]; then
-        echo "**From 1541ultimate**"
-        echo
-        echo "$from_upstream"
-        echo
+        printf '**1541ultimate**\n\n%s\n\n' "$from_upstream"
     fi
     if [ -n "$from_ecru" ]; then
-        echo "**In Ecru's own additions**"
-        echo
-        echo "$from_ecru"
+        printf '**Ecru**\n\n%s\n\n' "$from_ecru"
+    fi
+    if [ -n "$prev_built" ] && [ -n "$prev_upstream" ] && [ -z "$from_upstream$from_ecru" ]; then
+        echo "No firmware changes to list since the previous release."
         echo
     fi
-    [ -n "$from_upstream$from_ecru" ] || { echo "Nothing visible changed since the previous build."; echo; }
-    echo "[Every change since the previous build]($web/compare/$prev_built...$built)"
-else
-    echo "This is the first Ecru build."
+    if [ -n "$prev_built" ] && [ "$prev_built" != "$built" ]; then
+        echo "[Full comparison with the previous release]($web/compare/$prev_built...$built)"
+        echo
+    fi
 fi
-echo
-echo "## What Ecru adds to 1541ultimate"
-echo
-sed -n '/<!-- ecru:features -->/,/<!-- \/ecru:features -->/{/<!--/d;p}' .github/README.md
-echo
-echo "Everything that differs from 1541ultimate, line by line: [1541ultimate → Ecru]($web/compare/${upstream:0:12}...${built:0:12})"
-echo
-echo "## Install"
-echo
-echo "Copy \`$tag.cfw\` to a USB stick, open the Ultimate menu on your C64 Ultimate, select the"
-echo "file and choose **Run Update**. A machine that still runs Commodore firmware 1.0 or 1.1 takes"
-echo "\`$tag.ue2\` instead. If the updater asks whether to reformat the Flash disk, answer **No**."
-echo "When it is done, switch off at the power supply and on again. [Step by step]($web#installing-ecru)"
-echo
-echo "\`$tag-ultimate.bin\` is only for reviving a machine over JTAG, as the"
-echo "[recovery guide]($web/blob/ecru/.github/docs/recovery.md) explains. It is not an update file."
-echo
-echo "## Please read before you install"
-echo
-echo "Ecru is unofficial: it is not made, endorsed or supported by Commodore International"
-echo "Corporation or the 1541ultimate project. It is for the C64 Ultimate only, and this build was"
-echo "made by a script without being installed on a machine first. Ecru is provided \"as is\","
-echo "without warranty of any kind, and you install it entirely at your own risk; to the extent"
-echo "permitted by applicable law, no liability is accepted for any damage, including a machine that"
-echo "no longer starts or lost data ([GPL v3](https://www.gnu.org/licenses/gpl-3.0.html), sections 15"
-echo "to 17). By installing it you agree to the [full notice]($web#before-you-install)."
-echo "Should an update go wrong, a C64 Ultimate can be [brought back over JTAG]($web#if-an-update-goes-wrong)."
-echo
-echo "## Build details"
-echo
-echo "- Built commit: $built ([source]($web/tree/$built), cloned with its submodules)"
-echo "- 1541ultimate source: GideonZ/1541ultimate@$upstream"
-for f in "$files"/*; do
-    echo "- SHA-256 of \`$(basename "$f")\`: \`$(sha256sum "$f" | cut -d' ' -f1)\`"
-done
-echo
-echo "Firmware fingerprint: \`$fingerprint\`"
+cat <<NOTES
+Unofficial C64 Ultimate nightly build · [Install]($web#installing-ecru) · [JTAG recovery]($web#if-an-update-goes-wrong) · [Safety and warranty]($web#before-you-install) · [GPL v3]($web#licence)
+
+## Build details
+
+- Built commit: $built ([source with submodule references]($web/tree/$built))
+- 1541ultimate source: GideonZ/1541ultimate@$upstream
+- SHA-256 checksums and build provenance are in the build-info asset.
+
+Firmware fingerprint: \`$fingerprint\`
+NOTES
