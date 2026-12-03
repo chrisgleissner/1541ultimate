@@ -20,8 +20,7 @@ wait for the next official release, you are in the right place.
 
 Ecru is the open-source [1541ultimate firmware](https://github.com/GideonZ/1541ultimate), built
 for the C64 Ultimate every night, with a few small touches that make everyday use a little
-nicer. When a fix or a feature lands in the source, it is on its way to your machine that same
-evening.
+nicer.
 
 **[Download the latest build](https://github.com/chrisgleissner/ecru/releases/latest)** ·
 [Visit the website](https://chrisgleissner.github.io/ecru/) ·
@@ -39,8 +38,8 @@ that blinks after `READY.`, waiting for you to begin.
 
 ## What you get
 
-- **Always up to date.** Every evening Ecru picks up the latest 1541ultimate source. Whenever
-  something in the firmware has changed, a new build appears the same night.
+- **Always up to date.** Ecru checks the latest 1541ultimate source every night and publishes a
+  new build when the firmware changes.
 - **Online search, your way.** In the search window, press <kbd>C=</kbd>+<kbd>W</kbd> to switch
   between Assembly64, CommoServe and an Assembly64-compatible server of your own.
 - **A SID player you can steer.** Hold <kbd>←</kbd> or <kbd>cursor right</kbd> to fast-forward,
@@ -117,7 +116,7 @@ at your own risk, like everything else here.
 
 ## How Ecru is made
 
-- Every day at 20:00 UK time, a [GitHub workflow](https://github.com/chrisgleissner/ecru/actions/workflows/nightly.yml)
+- Every day at 03:00 UK time, a [GitHub workflow](https://github.com/chrisgleissner/ecru/actions/workflows/nightly.yml)
   merges the latest 1541ultimate source into the `ecru` branch.
 - It releases a new build only when something that goes into the firmware has changed. A day
   with only documentation or test changes brings no release.

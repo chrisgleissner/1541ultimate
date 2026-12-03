@@ -14,7 +14,7 @@ the host tests; the workflow runs it on every build.
 
 ## Nightly releases
 
-`.github/workflows/nightly.yml` runs every day at 20:00 (Europe/London). It
+`.github/workflows/nightly.yml` runs every day at 03:00 (Europe/London). It
 merges new 1541ultimate master commits into `ecru` (`ci/merge_upstream.sh`). If
 anything that goes into the firmware differs from the latest release
 (`ci/firmware_fingerprint.sh` ignores documentation, tests, CI files and the
@@ -30,7 +30,7 @@ release. Pull before you commit to the branch.
   not merged. GitHub does not let the workflow token push them.
 - A merge conflict fails the run, which names the files. Merge 1541ultimate master
   by hand, resolve and push.
-- Start the workflow by hand to release before 20:00. Its `release` input releases
+- Start the workflow by hand to release ahead of the nightly run. Its `release` input releases
   even when the firmware is unchanged, for example after a change to the release files.
 - GitHub runs the schedule only while `ecru` is the default branch.
 - `.github/workflows/pages.yml` publishes `.github/site` and `.github/assets` to

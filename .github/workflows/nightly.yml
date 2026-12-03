@@ -13,7 +13,7 @@ name: Ecru nightly
 
 on:
   schedule:
-    - cron: "0 20 * * *"
+    - cron: "0 3 * * *"
       timezone: "Europe/London"
   workflow_dispatch:
     inputs:
