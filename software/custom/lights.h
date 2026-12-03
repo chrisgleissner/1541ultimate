@@ -83,6 +83,12 @@ static const light_group_t kb_light_group = { "Keyboard Lighting", "Keyboard Lig
 
 // $D200-$D3FF reaches the controllers while either group is in Programmatic mode.
 static volatile bool light_programmatic[2];
+static volatile bool sid_lighting_requested[2];
+
+bool custom_sid_lighting_active(void)
+{
+    return sid_lighting_requested[0] || sid_lighting_requested[1];
+}
 
 class Lights : public ConfigurableObject
 {
@@ -310,6 +316,9 @@ public:
         intensity = cfg->get_value(CFG_LED_INTENSITY);
         hue       = cfg->get_value(CFG_LED_FIXED_COLOR);
         tint      = cfg->get_value(CFG_LED_FIXED_TINT);
+        sid_lighting_requested[index] =
+            (mode == e_light_sid) ||
+            (auto_sid && mode != e_light_off && mode != e_light_programmatic);
         light_programmatic[index] = (mode == e_light_programmatic);
         C64_VIC_SPLIT = (light_programmatic[0] || light_programmatic[1]) ? 1 : 0;
         // The task reloads the map, also when the same mode is selected again,
@@ -329,6 +338,11 @@ bool custom_lights_init(void)
 }
 
 #else
+
+bool custom_sid_lighting_active(void)
+{
+    return false;
+}
 
 bool custom_lights_init(void)
 {

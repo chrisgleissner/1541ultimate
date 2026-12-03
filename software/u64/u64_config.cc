@@ -21,6 +21,8 @@ extern "C" {
 #include "product.h"
 #include "userinterface.h"
 #include "u64_config.h"
+#include "../custom/lights_init.h"
+#include "../custom/sid_autoconfig_order.h"
 #include "data_streamer.h"
 #include "audio_select.h"
 #include "fpll.h"
@@ -2021,7 +2023,8 @@ void U64Config :: SetSidType(int slot, uint8_t sidType)
     }
 }
 
-bool U64Config :: MapSid(int index, int totalCount, uint16_t& mappedSids, uint8_t *mappedOnSlot, t_sid_definition *requested, bool any)
+bool U64Config :: MapSid(int index, int totalCount, uint16_t& mappedSids, uint8_t *mappedOnSlot,
+                         t_sid_definition *requested, bool any, bool preferUltiSid)
 {
     // definition of SID slots:
     // 0 : Socket 1
@@ -2033,7 +2036,8 @@ bool U64Config :: MapSid(int index, int totalCount, uint16_t& mappedSids, uint8_
 
     static const char *sidTypes[] = { "None", "6581", "8580", "Either" };
 
-    for (int i=0; i < 8; i++) {
+    for (int position = 0; position < 8; position++) {
+        int i = sid_autoconfig_slot(preferUltiSid, position);
         if (mappedSids & (1 << i)) {
             continue;
         }
@@ -2124,6 +2128,7 @@ bool U64Config :: SidAutoConfig(int count, t_sid_definition *requested)
 
     uint16_t mappedSids;
     uint8_t mappedOnSlot[8];
+    bool preferUltiSid = custom_sid_lighting_active();
 
     if (count > 8) {
         count = 8;
@@ -2135,7 +2140,7 @@ bool U64Config :: SidAutoConfig(int count, t_sid_definition *requested)
     bool failed = false;
 
     for (int i=0; i < count; i++) {
-        if (!MapSid(i, count, mappedSids, mappedOnSlot, &requested[i], false)) {
+        if (!MapSid(i, count, mappedSids, mappedOnSlot, &requested[i], false, preferUltiSid)) {
             failed = true;
         }
     }
@@ -2145,7 +2150,7 @@ bool U64Config :: SidAutoConfig(int count, t_sid_definition *requested)
         memset(mappedOnSlot, 0, 8);
         failed = false;
         for (int i=count-1; i >= 0; i--) {
-            if (!MapSid(i, count, mappedSids, mappedOnSlot, &requested[i], false)) {
+            if (!MapSid(i, count, mappedSids, mappedOnSlot, &requested[i], false, preferUltiSid)) {
                 failed = true;
             }
         }
@@ -2156,7 +2161,7 @@ bool U64Config :: SidAutoConfig(int count, t_sid_definition *requested)
         memset(mappedOnSlot, 0, 8);
         failed = false;
         for (int i=0; i < count; i++) {
-            if (!MapSid(i, count, mappedSids, mappedOnSlot, &requested[i], true)) {
+            if (!MapSid(i, count, mappedSids, mappedOnSlot, &requested[i], true, preferUltiSid)) {
                 failed = true;
             }
         }
