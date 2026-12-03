@@ -12,6 +12,11 @@ the host tests; the workflow runs it on every build.
 | SID player rewind and fast forward; on `u64ii`, the video standard of the tune while it plays | `sid_session_*`, `sid_override.h` (the player is in `6502/sidcrt`) | `io/c64/c64_subsys.cc`, `filetypes/filetype_sid.cc`, `u64/u64_config.cc` |
 | Case and keyboard lighting | `lights*.h`, `case_layout.h`, `keyboard_layout.h`, `sid_activity.h` | `u64/led_strip.cc` |
 
+When either lighting controller uses SID Music or Auto SID lighting, SID file
+autoconfiguration prefers an available UltiSID engine. UltiSID exposes the voice
+envelopes that drive reactive lighting. With reactive lighting disabled, SID
+playback keeps its usual socket-first autoconfiguration order.
+
 ## Nightly releases
 
 `.github/workflows/nightly.yml` runs every day at 03:00 (Europe/London). It
